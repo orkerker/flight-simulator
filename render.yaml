@@ -5,6 +5,7 @@ services:
     name: flight-simulator
     runtime: node
     plan: free
+    region: frankfurt  # closest free region to Israel: lower phone-to-screen delay
     buildCommand: npm ci
     startCommand: node server.js
     healthCheckPath: /api/info
