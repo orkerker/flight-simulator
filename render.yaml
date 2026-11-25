@@ -1,0 +1,15 @@
+# Render "Blueprint": a free web service that runs the simulator server.
+# Render terminates HTTPS and sets PORT; HTTPS_PORT=0 turns off the local self-signed HTTPS server.
+services:
+  - type: web
+    name: flight-simulator
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /api/info
+    envVars:
+      - key: HTTPS_PORT
+        value: "0"
+      - key: NODE_VERSION
+        value: "22"

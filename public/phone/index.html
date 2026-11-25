@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0d1520">
+  <title>שלט טיסה</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
+  <link rel="stylesheet" href="phone.css">
+  <script>
+    // Runs before the main script: reports any error on screen and to the computer's log.
+    (function () {
+      function report(text) {
+        try { navigator.sendBeacon('/api/log', JSON.stringify({ text: text, ua: navigator.userAgent })); } catch (e) {}
+        var el = document.getElementById('start-msg');
+        if (el) el.textContent = 'שגיאה: ' + text;
+      }
+      window.addEventListener('error', function (e) { report((e.message || 'error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')); });
+      window.addEventListener('unhandledrejection', function (e) { report('promise: ' + (e.reason && e.reason.message || e.reason)); });
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          if (!window.__phoneReady) report('הקוד של השלט לא נטען (הדפדפן לא תומך?). secure=' + window.isSecureContext);
+          else navigator.sendBeacon('/api/log', JSON.stringify({ text: 'phone page ready, secure=' + window.isSecureContext, ua: navigator.userAgent }));
+        }, 3000);
+      });
+    })();
+  </script>
+</head>
+<body>
+  <!-- 1. start: needs a tap to unlock sensors, fullscreen and wake lock -->
+  <section id="s-start" class="screen">
+    <div class="center">
+      <h1>✈ שלט טיסה</h1>
+      <p>הטלפון ישמש כהגה: הטה ימינה ושמאלה כדי לגלגל, והטה את החלק העליון אליך או ממך כדי להרים או להוריד את האף.</p>
+      <div id="room-entry" class="hidden">
+        <label>קוד חיבור (מופיע במסך המחשב):<br><input id="room-input" type="tel" inputmode="numeric" maxlength="6" placeholder="1234"></label>
+      </div>
+      <p id="room-show" class="conn"></p>
+      <button id="btn-go" class="big primary">התחל</button>
+      <p id="start-msg" class="msg"></p>
+      <p class="conn">שרת: <b id="conn-start">מתחבר…</b></p>
+    </div>
+  </section>
+
+  <!-- 2. menu: choose aircraft and start position (mirrors the computer's menu) -->
+  <section id="s-menu" class="screen hidden">
+    <div class="menu">
+      <h2>בחר מטוס</h2>
+      <div id="m-aircraft" class="grid4">
+        <button data-ac="trainer">מטוס אימון</button>
+        <button data-ac="fighter">מטוס קרב</button>
+        <button data-ac="airliner">מטוס נוסעים</button>
+        <button data-ac="glider">דאון</button>
+      </div>
+      <h2>נקודת התחלה</h2>
+      <div id="m-start" class="grid3">
+        <button data-start="main">שדה ראשי</button>
+        <button data-start="north">שדה צפוני</button>
+        <button data-start="air">באוויר</button>
+      </div>
+      <div class="row">
+        <button id="m-go" class="big primary">המרא ✈</button>
+        <button id="m-resume" class="big hidden">המשך טיסה</button>
+      </div>
+      <p class="msg" id="menu-msg"></p>
+      <p class="conn" id="conn-menu"></p>
+    </div>
+  </section>
+
+  <!-- 3. flight controls (landscape) -->
+  <section id="s-fly" class="screen hidden" dir="ltr">
+    <div class="left">
+      <div class="thr-head" dir="rtl">מצערת <b id="thr-label">0%</b></div>
+      <div id="throttle" class="throttle">
+        <div class="thr-fill" id="thr-fill"></div>
+        <div class="thr-knob" id="thr-knob"></div>
+      </div>
+      <button id="b-ab" class="tog hidden">מבער</button>
+    </div>
+
+    <div class="mid">
+      <div class="readouts">
+        <div><label>מהירות</label><b id="r-ias">0</b><small>kt</small></div>
+        <div><label>גובה</label><b id="r-alt">0</b><small>ft</small></div>
+        <div><label>כיוון</label><b id="r-hdg">000</b><small>°</small></div>
+        <div><label>אנכי</label><b id="r-vs">0</b><small>fpm</small></div>
+      </div>
+      <div id="banner" class="banner"></div>
+      <div class="stickrow">
+        <div class="stick" id="stick"><div class="cross"></div><div class="dot" id="stick-dot"></div><span id="stick-label">הגה</span></div>
+        <div class="stickside">
+          <button id="b-cal" class="small">כיול ⟲</button>
+          <button id="b-settings" class="small">הגדרות</button>
+        </div>
+      </div>
+      <div class="pedals">
+        <button id="b-rud-l" class="hold"><b>◀</b><small>הגה כיוון שמאלה</small></button>
+        <button id="b-brakes" class="hold brake">בלמים</button>
+        <button id="b-rud-r" class="hold"><b>▶</b><small>הגה כיוון ימינה</small></button>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="grid2">
+        <button id="b-gear" class="tog">גלגלים<small id="v-gear"></small></button>
+        <button id="b-cam">מצלמה<small id="v-cam"></small></button>
+        <button id="b-flaps-up">דשים ▲</button>
+        <button id="b-flaps-dn">דשים ▼</button>
+      </div>
+      <div class="flapline">דשים: <b id="v-flaps">0</b></div>
+      <div class="ap">
+        <div class="ap-head">
+          <button id="b-ap" class="tog">טייס אוטומטי</button>
+          <button id="b-at" class="tog">A/T</button>
+        </div>
+        <div class="ap-row"><button data-adj="apHdg" data-d="-10">−</button><span dir="rtl">כיוון <b id="v-ap-hdg">—</b></span><button data-adj="apHdg" data-d="10">+</button></div>
+        <div class="ap-row"><button data-adj="apAlt" data-d="-500">−</button><span dir="rtl">גובה <b id="v-ap-alt">—</b></span><button data-adj="apAlt" data-d="500">+</button></div>
+        <div class="ap-row"><button data-adj="apSpd" data-d="-10">−</button><span dir="rtl">מהירות <b id="v-ap-spd">—</b></span><button data-adj="apSpd" data-d="10">+</button></div>
+      </div>
+      <div class="grid2">
+        <button id="b-menu" class="small">תפריט</button>
+        <button id="b-reset" class="small">מחדש</button>
+      </div>
+    </div>
+
+    <div id="crash" class="overlay hidden">
+      <div class="box">
+        <h2>💥 התרסקת</h2>
+        <p id="crash-reason"></p>
+        <div class="row"><button id="c-retry" class="big primary">טוס שוב</button><button id="c-menu" class="big">תפריט</button></div>
+      </div>
+    </div>
+
+    <div id="settings" class="overlay hidden">
+      <div class="box" dir="rtl">
+        <h2>הגדרות שליטה</h2>
+        <label class="set">רגישות <input id="set-sens" type="range" min="0.5" max="2" step="0.1" value="1"> <b id="set-sens-v">1.0</b></label>
+        <label class="set"><input id="set-inv" type="checkbox"> הפוך את כיוון האף (למעלה/למטה)</label>
+        <label class="set"><input id="set-invr" type="checkbox"> הפוך את כיוון הגלגול (ימינה/שמאלה)</label>
+        <label class="set"><input id="set-vib" type="checkbox" checked> רטט באזהרות</label>
+        <div class="row"><button id="set-close" class="big primary">סגור</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="rotate" class="rotate">סובב את הטלפון לרוחב ↻</div>
+
+  <script type="module" src="phone.js"></script>
+</body>
+</html>

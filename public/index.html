@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>סימולטור טיסה</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
+  <link rel="stylesheet" href="css/sim.css">
+  <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js" } }</script>
+</head>
+<body>
+  <div id="loading">טוען את העולם…</div>
+
+  <!-- in-flight HUD -->
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <span id="hud-name"></span>
+      <span id="hud-cam"></span>
+      <span id="hud-players"></span>
+      <span id="phone-badge"></span>
+    </div>
+    <div id="hud-hint"></div>
+    <div id="warnings">
+      <div id="w-stall" class="warn red">הזדקרות – STALL</div>
+      <div id="w-pull" class="warn red">PULL UP – משוך!</div>
+      <div id="w-gear" class="warn amber">גלגלים לא למטה</div>
+      <div id="w-speed" class="warn amber">מהירות יתר</div>
+      <div id="w-brake" class="warn small">בלמים</div>
+    </div>
+    <canvas id="minimap" width="200" height="200"></canvas>
+
+    <div id="panel" dir="ltr">
+      <div class="col">
+        <div class="readout big"><label>מהירות (kt)</label><b id="g-ias">0</b><div class="bar"><div id="ias-bar"></div></div></div>
+        <div class="readout"><label>כיוון</label><b id="g-hdg">000°</b></div>
+      </div>
+      <canvas id="attitude" width="170" height="170"></canvas>
+      <div class="col">
+        <div class="readout big"><label>גובה (ft)</label><b id="g-alt">0</b><small id="g-agl"></small></div>
+        <div class="readout"><label>מהירות אנכית (ft/min)</label><b id="g-vs">0</b></div>
+      </div>
+      <div class="col config">
+        <div class="throttle"><div class="thr-track"><div id="thr-fill"></div></div><div><label>מצערת</label><b id="thr-val">0%</b><span id="thr-ab" class="pill">מבער</span></div></div>
+        <div class="kv"><label>דשים</label><b id="flaps-val"></b></div>
+        <div class="kv"><label>גלגלים</label><b id="gear-val"></b></div>
+        <div class="kv"><label>בלמים</label><b id="brk-val">—</b></div>
+        <div class="kv"><label>עומס</label><b id="g-g">1.0G</b></div>
+      </div>
+      <div class="col ap">
+        <div class="kv"><label>טייס אוטומטי</label><b id="ap-state">כבוי</b></div>
+        <div class="kv"><label>כיוון</label><b id="ap-hdg">—</b></div>
+        <div class="kv"><label>גובה (ft)</label><b id="ap-alt">—</b></div>
+        <div class="kv"><label>מהירות (kt)</label><b id="ap-spd">—</b></div>
+        <div class="kv"><b id="ap-at"></b></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- main menu -->
+  <div id="menu" class="hidden">
+    <div class="menu-inner">
+      <h1>✈ סימולטור טיסה</h1>
+      <p class="sub">שלוט במטוס בעזרת הטלפון: הטה אותו כמו הגה.</p>
+      <div class="menu-grid">
+        <section>
+          <label class="pilot">שם הטייס (יופיע לשחקנים האחרים): <input id="pilot-name" maxlength="20"></label>
+          <h2>1. בחר מטוס</h2>
+          <div id="aircraft-list"></div>
+          <h2>2. נקודת התחלה</h2>
+          <div id="start-list" class="seg">
+            <button data-start="main" class="on">מסלול בשדה הראשי</button>
+            <button data-start="north">מסלול בשדה הצפוני</button>
+            <button data-start="air">באוויר, בגישה לנחיתה</button>
+          </div>
+          <p id="start-note" class="note"></p>
+          <div class="actions">
+            <button id="btn-start" class="primary">המרא ✈</button>
+            <button id="btn-resume" class="hidden">המשך טיסה</button>
+          </div>
+        </section>
+        <section>
+          <h2>חיבור הטלפון</h2>
+          <div id="phone-panel">
+            <img id="qr" alt="QR">
+            <div>
+              <ol>
+                <li id="wifi-step">חבר את הטלפון לאותה רשת WiFi של המחשב.</li>
+                <li>סרוק את הקוד או פתח בדפדפן של הטלפון:<br><code id="phone-url">…</code></li>
+                <li id="cert-step">הדפדפן יזהיר על "חיבור לא פרטי". לחץ <b>מתקדם</b> ואז <b>המשך לאתר</b> (זה השרת שלך, באישור שנוצר במחשב).</li>
+                <li>לחץ "התחל" בטלפון, החזק אותו לרוחב כמו הגה, ולחץ "כיול".</li>
+              </ol>
+              <div class="room">קוד חיבור: <b id="room-code">----</b></div>
+              <div id="phone-status" class="status">ממתין לטלפון…</div>
+            </div>
+          </div>
+          <div id="share-box" class="share hidden">
+            <h2>שיתוף עם חבר</h2>
+            <p>שלח לחבר את הקישור. הוא יפתח אותו במחשב שלו, ויסרוק עם הטלפון שלו את הקוד שיופיע אצלו. כל אחד טס במטוס משלו.</p>
+            <code id="share-url"></code>
+          </div>
+          <details>
+            <summary>שליטה במקלדת (בלי טלפון)</summary>
+            <table class="keys">
+              <tr><td>W / S או ↑ / ↓</td><td>אף למטה / למעלה</td></tr>
+              <tr><td>A / D או ← / →</td><td>גלגול שמאלה / ימינה</td></tr>
+              <tr><td>Q / E</td><td>הגה כיוון</td></tr>
+              <tr><td>R / F</td><td>מצערת + / −</td></tr>
+              <tr><td>G</td><td>גלגלים</td></tr>
+              <tr><td>V / B</td><td>דשים למטה / למעלה</td></tr>
+              <tr><td>רווח</td><td>בלמים (ובלמי אוויר)</td></tr>
+              <tr><td>X</td><td>מבער אחורי</td></tr>
+              <tr><td>P / T</td><td>טייס אוטומטי / מצערת אוטומטית</td></tr>
+              <tr><td>C</td><td>החלפת מצלמה (גרירת עכבר: הסתכלות)</td></tr>
+              <tr><td>M</td><td>השתקה</td></tr>
+              <tr><td>Esc / Enter</td><td>תפריט / טיסה מחדש</td></tr>
+            </table>
+          </details>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- crash screen -->
+  <div id="crash" class="hidden">
+    <div class="crash-box">
+      <h2>💥 התרסקת</h2>
+      <p id="crash-reason"></p>
+      <div class="actions">
+        <button id="btn-retry" class="primary">טוס שוב (Enter)</button>
+        <button id="btn-menu">תפריט (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
