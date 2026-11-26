@@ -52,6 +52,11 @@ export const AIRCRAFT = {
     maxSink: 5.0, steer: 0.4, rollingFriction: 0.02,
     vRotate: 75, vApproach: 80, vne: 410,
     apVS: 25, apMaxBank: 35,
+    // cannon in the right wing root; missiles under the wings, fired outer pair first
+    weapons: {
+      gun: 500, missiles: 4, gunOffset: [0.9, 0.2, -5.5],
+      rails: [[-4.1, -0.55, 2.2], [4.1, -0.55, 2.2], [-2.7, -0.55, 1.6], [2.7, -0.55, 1.6]],
+    },
     camera: { chase: 18, height: 4.5, cockpit: [0, 0.95, -3.7] },
   },
 

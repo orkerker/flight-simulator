@@ -48,8 +48,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // ---------- airports ----------
 // heading: runway direction in degrees (0 = north). elevation is set when the terrain is built.
 export const AIRPORTS = [
-  { id: 'main', name: 'שדה ראשי', x: 0, z: 0, heading: 0, length: 2600, width: 45 },
-  { id: 'north', name: 'שדה צפוני', x: 6500, z: -9500, heading: 90, length: 2000, width: 40 },
+  { id: 'main', name: 'שדה ראשי', x: 0, z: 0, heading: 0, length: 1600, width: 45 },
+  { id: 'north', name: 'שדה צפוני', x: 6500, z: -9500, heading: 90, length: 1300, width: 40 },
 ];
 
 export class Terrain {
@@ -94,7 +94,8 @@ export class Terrain {
         let h = natural(x, z);
         for (const a of AIRPORTS) {
           const { along, across } = this.runwayLocal(a, x, z);
-          const dx = Math.max(0, Math.abs(along) - (a.length / 2 + 250));
+          // keep a long flat, open area past both runway ends, even for short runways
+          const dx = Math.max(0, Math.abs(along) - Math.max(a.length / 2 + 250, 1550));
           const dz = Math.max(0, Math.abs(across) - 220);
           const dist = Math.hypot(dx, dz);
           h = lerp(a.elevation, h, smoothstep(0, 900, dist));

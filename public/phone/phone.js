@@ -13,7 +13,7 @@ const saveSettings = () => localStorage.setItem('flightSettings', JSON.stringify
 // ---------- state ----------
 let sim = { screen: 'menu' };     // last state received from the simulator
 let simConnected = false;
-const input = { pitch: 0, roll: 0, yaw: 0, brakes: false };
+const input = { pitch: 0, roll: 0, yaw: 0, brakes: false, gun: false };
 let rudL = false, rudR = false;
 let throttle = 0, throttleTouched = false, throttleDirty = false;
 let sensorsOn = false, lastSensor = 0;
@@ -178,7 +178,7 @@ screen.orientation?.addEventListener?.('change', () => { calib = null; rawAngles
 setInterval(() => {
   if (!sensorsOn) return;
   input.yaw = (rudR ? 1 : 0) - (rudL ? 1 : 0);
-  const msg = { type: 'input', pitch: +input.pitch.toFixed(3), roll: +input.roll.toFixed(3), yaw: input.yaw, brakes: input.brakes };
+  const msg = { type: 'input', pitch: +input.pitch.toFixed(3), roll: +input.roll.toFixed(3), yaw: input.yaw, brakes: input.brakes, gun: input.gun };
   if (throttleDirty) { msg.throttle = +throttle.toFixed(3); throttleDirty = false; }
   conn.send(msg);
   drawStick();
@@ -226,6 +226,7 @@ function hold(id, on, off) {
 hold('b-rud-l', () => { rudL = true; }, () => { rudL = false; });
 hold('b-rud-r', () => { rudR = true; }, () => { rudR = false; });
 hold('b-brakes', () => { input.brakes = true; }, () => { input.brakes = false; });
+hold('b-gun', () => { input.gun = true; }, () => { input.gun = false; });
 
 const tap = (id, fn) => $(id).addEventListener('click', fn);
 tap('b-gear', () => send('gear'));
@@ -233,6 +234,7 @@ tap('b-cam', () => send('camera'));
 tap('b-flaps-up', () => send('flapsUp'));
 tap('b-flaps-dn', () => send('flapsDown'));
 tap('b-ab', () => send('ab'));
+tap('b-msl', () => send('missile'));
 tap('b-ap', () => send('ap'));
 tap('b-at', () => send('at'));
 tap('b-menu', () => send('menu'));
@@ -262,6 +264,7 @@ function vibrate(ms) { if (settings.vibrate && navigator.vibrate) navigator.vibr
 
 // ---------- rendering the simulator state ----------
 let lastWarn = '';
+let wasLocked = false;
 function render() {
   const screenName = !sensorsOn ? 'start' : sim.screen === 'menu' ? 'menu' : 'fly';
   $('s-start').classList.toggle('hidden', screenName !== 'start');
@@ -293,6 +296,14 @@ function render() {
   drawThrottle();
   $('b-ab').classList.toggle('hidden', !sim.hasAB);
   $('b-ab').classList.toggle('on', !!sim.ab);
+  $('weapons').classList.toggle('hidden', !sim.armed);
+  if (sim.armed) {
+    $('v-gun').textContent = sim.gunAmmo;
+    $('v-msl').textContent = sim.locked ? `${sim.missiles} · נעול!` : sim.missiles;
+    $('b-msl').classList.toggle('locked', !!sim.locked && sim.missiles > 0);
+    if (sim.locked && !wasLocked) vibrate(40);
+  }
+  wasLocked = !!sim.locked;
 
   const gear = $('b-gear');
   gear.classList.toggle('down', sim.gear === 'down');

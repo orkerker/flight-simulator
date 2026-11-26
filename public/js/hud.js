@@ -74,7 +74,7 @@ export class Hud {
     this.set('hud-hint', info.hint || '');
 
     this.drawAttitude(fm);
-    this.drawMap(fm, info.showThermals ? info.thermals : null, info.peers);
+    this.drawMap(fm, info.showThermals ? info.thermals : null, info.peers, info.drones);
   }
 
   drawAttitude(fm) {
@@ -124,7 +124,7 @@ export class Hud {
     g.beginPath(); g.arc(cx, cy, W / 2 - 2, 0, Math.PI * 2); g.stroke();
   }
 
-  drawMap(fm, thermals, peers = []) {
+  drawMap(fm, thermals, peers = [], drones = []) {
     const g = this.map, S = g.canvas.width;
     const toMap = (x, z) => [((x + HALF) / WORLD_SIZE) * S, ((z + HALF) / WORLD_SIZE) * S];
     g.drawImage(this.mapImage, 0, 0, S, S);
@@ -141,6 +141,8 @@ export class Hud {
       const [lx, ly] = toMap(a.x, a.z);
       g.fillText(a.name, lx, ly - 8);
     }
+    g.fillStyle = '#ff5a1f';
+    for (const d of drones) { const [dx, dy] = toMap(d.x, d.z); g.fillRect(dx - 2.5, dy - 2.5, 5, 5); }
     for (const o of peers) {
       const [ox, oy] = toMap(o.x, o.z);
       g.save();

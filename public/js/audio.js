@@ -57,7 +57,32 @@ export class SoundEngine {
     const hornLP = filter('lowpass', 1800);
     this.horn.connect(hornLP).connect(this.hornGain).connect(this.master); this.horn.start();
 
+    // cannon: bright noise chopped ~18 times a second
+    this.gunBP = filter('bandpass', 1400, 0.7);
+    this.gunGain = gain();
+    this.gunChop = gain();
+    noise().connect(this.gunBP).connect(this.gunChop).connect(this.gunGain).connect(this.master);
+    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 18;
+    const lfoDepth = gain(0.5); lfo.connect(lfoDepth).connect(this.gunChop.gain); this.gunChop.gain.value = 0.5; lfo.start();
+
     this.noiseBuf = noiseBuf;
+  }
+
+  gun(on) {
+    if (!this.ctx || on === this.gunOn) return;
+    this.gunOn = on;
+    this.gunGain.gain.setTargetAtTime(on ? 0.5 : 0, this.ctx.currentTime, 0.015);
+  }
+
+  whoosh() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(2500, t + 0.6);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2);
+    src.connect(bp).connect(g).connect(this.master);
+    src.start(t); src.stop(t + 2);
   }
 
   setMuted(m) {
@@ -95,12 +120,12 @@ export class SoundEngine {
     this.horn.frequency.setTargetAtTime(fm.stall ? 540 : 900, t, 0.01);
   }
 
-  boom() {
+  boom(volume = 1) {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;
     const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(1800, t); lp.frequency.exponentialRampToValueAtTime(80, t + 2.5);
-    const g = ctx.createGain(); g.gain.setValueAtTime(1.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
+    const g = ctx.createGain(); g.gain.setValueAtTime(1.6 * volume, t); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
     src.connect(lp).connect(g).connect(this.master);
     src.start(t); src.stop(t + 3);
   }

@@ -155,7 +155,7 @@ function buildAirport(a, group) {
       aim.position.set(side * a.width * 0.22, 0.07, end * (a.length / 2 - 320));
       aim.receiveShadow = true;
       local.add(aim);
-      for (const dz of [150, 450, 600]) {
+      for (const dz of [150, 450]) {
         const tdz = new THREE.Mesh(new THREE.PlaneGeometry(a.width * 0.06, 22).rotateX(-Math.PI / 2), paint);
         tdz.position.set(side * a.width * 0.25, 0.07, end * (a.length / 2 - dz));
         local.add(tdz);

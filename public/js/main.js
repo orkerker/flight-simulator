@@ -10,6 +10,7 @@ import { Hud } from './hud.js';
 import { SoundEngine } from './audio.js';
 import { Connection } from './net.js';
 import { Peers } from './peers.js';
+import { Weapons, PEER_KILL_DAMAGE } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -43,7 +44,34 @@ const terrain = new Terrain();
 const world = buildWorld(scene, terrain);
 const hud = new Hud(world.minimap);
 const sound = new SoundEngine();
-const peers = new Peers(scene);
+const peers = new Peers(scene, (pos, id, name) => {
+  weapons.fx.explosion(pos, 10);
+  sound.boom(0.7);
+  // credit the kill if we hit this player in the last few seconds
+  if (recentHits.get(id) > performance.now() - 4000) { weapons.kills++; flash(`🏆 הפלת את ${name}!`); }
+});
+const recentHits = new Map(); // peer id -> time of our last hit on them
+let myId = null;              // this screen's id in the shared world (sent by the server)
+let damage = 0, pendingKill = null;
+const weapons = new Weapons(scene, terrain, {
+  sendFx: (m) => conn.send({ type: 'fx', ...m }),
+  sendHit: (target, weapon, dmg) => {
+    conn.send({ type: 'hit', target, weapon, dmg, by: pilotName() });
+    const now = performance.now();
+    if (!(recentHits.get(target) > now - 600)) flash(`🎯 פגעת ב-${peers.map.get(target)?.name || 'מטוס'}`);
+    recentHits.set(target, now);
+  },
+  message: (t) => flash(t),
+  sound,
+});
+let flashTimer = null;
+function flash(text) {
+  const el = document.getElementById('hit-msg');
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('on'), 2500);
+}
 $('loading').remove();
 
 // ---------- state ----------
@@ -84,6 +112,8 @@ function startFlight() {
   pilot.throttle = fm.ctrl.throttle;
   pilot.afterburner = false;
   explosion.clear();
+  weapons.setAircraft(fm, model);
+  damage = 0; pendingKill = null;
   flybyPos = null;
   camSmooth.copy(fm.quat);
   flightTime = 0;
@@ -103,6 +133,7 @@ function showScreen() {
 
 function openMenu() {
   conn.send({ type: 'pos', gone: true }); // leave the shared world while in the menu
+  weapons.armed = false; weapons.setArmed(false);
   state = 'menu';
   previewDirty = true;
   showScreen();
@@ -115,6 +146,8 @@ function resume() {
   if (model) scene.remove(model.root);
   setModel(fm.def.id);
   model.root.visible = !fm.crashed;
+  weapons.armed = !!fm.def.weapons; weapons.model = model;
+  weapons.setArmed(weapons.armed); weapons.updateRails();
   sound.start();
   showScreen();
   sendState(true);
@@ -239,8 +272,37 @@ function broadcastPosition() {
     q: [r(fm.quat.x, 4), r(fm.quat.y, 4), r(fm.quat.z, 4), r(fm.quat.w, 4)],
     v: [r(fm.vel.x), r(fm.vel.y), r(fm.vel.z)], h: Math.round(fm.heading),
     s: [fm.elev, fm.ail, fm.rud, fm.flap, fm.gear, fm.spoolPos, fm.abPos, fm.speedBrake].map((x) => r(x, 2)),
-    crashed: fm.crashed,
+    crashed: fm.crashed, gun: weapons.firing,
   });
+}
+
+// ---------- weapons display ----------
+const _proj = new THREE.Vector3();
+function toScreen(pos) {
+  _proj.copy(pos).project(camera);
+  if (_proj.z > 1) return null;
+  return { x: ((_proj.x + 1) / 2) * window.innerWidth, y: ((1 - _proj.y) / 2) * window.innerHeight };
+}
+function updateWeaponHud() {
+  const armed = weapons.armed && !fm.crashed;
+  $('weap-col').classList.toggle('hidden', !weapons.armed);
+  if (weapons.armed) {
+    $('w-gun').textContent = weapons.gunAmmo;
+    $('w-msl').textContent = weapons.missileCount;
+    $('w-kills').textContent = weapons.kills;
+    $('w-dmg').textContent = `${Math.round((damage / PEER_KILL_DAMAGE) * 100)}%`;
+  }
+  // aiming cross where the cannon points, and a box around the locked target
+  const cross = $('gun-cross'), box = $('lock-box');
+  const aim = armed && CAMERAS[camIndex].id !== 'flyby' ? toScreen(_v.set(0, 0, -600).applyQuaternion(fm.quat).add(fm.pos)) : null;
+  cross.style.display = aim ? 'block' : 'none';
+  if (aim) { cross.style.left = `${aim.x}px`; cross.style.top = `${aim.y}px`; }
+  const lk = armed && weapons.lock ? toScreen(weapons.lock.pos) : null;
+  box.style.display = lk ? 'block' : 'none';
+  if (lk) {
+    box.style.left = `${lk.x}px`; box.style.top = `${lk.y}px`;
+    box.dataset.label = `${weapons.lock.name} · ${(weapons.lock.dist / 1000).toFixed(1)} ק"מ`;
+  }
 }
 
 // ---------- network ----------
@@ -250,6 +312,15 @@ sessionStorage.setItem('room', room);
 const conn = new Connection('sim', room, onMessage, () => {});
 function onMessage(msg) {
   if (msg.type === 'peer') { peers.receive(msg); return; }
+  if (msg.type === 'welcome') { myId = msg.id; return; }
+  if (msg.type === 'fx') { if (msg.kind === 'missile') weapons.remoteMissile(msg, myId, peers); return; }
+  if (msg.type === 'hit') {
+    if (!fm || fm.crashed || state !== 'flying') return;
+    damage += msg.dmg;
+    if (damage >= PEER_KILL_DAMAGE) pendingKill = `הופלת על ידי ${msg.by} (${msg.weapon === 'missile' ? 'טיל' : 'תותח'})`;
+    else flash(`⚠ נפגעת! נזק ${Math.round((damage / PEER_KILL_DAMAGE) * 100)}%`);
+    return;
+  }
   if (msg.type === 'peer-leave') { peers.remove(msg.id); return; }
   if (msg.type === 'status') { phone.connected = msg.phones > 0; setPhoneStatus(); if (phone.connected) sendState(true); return; }
   if (msg.type === 'input') {
@@ -278,6 +349,7 @@ function command(name, msg = {}) {
     case 'flapsDown': fm.flapsDown(); break;
     case 'flapsUp': fm.flapsUp(); break;
     case 'ab': pilot.afterburner = !pilot.afterburner; break;
+    case 'missile': if (!weapons.fireMissile(fm) && weapons.armed) flash('אין טילים'); break;
     case 'ap': if (ap.engaged) ap.disengage(); else ap.engage(fm); break;
     case 'at':
       if (!ap.engaged && !ap.autoThrottle && !ap.engage(fm)) break; // auto-throttle runs with the autopilot
@@ -309,6 +381,7 @@ function sendState(force = false) {
     gearRetractable: d.gearRetractable, gear: fm.gearDown ? (fm.gear > 0.99 ? 'down' : 'moving') : (fm.gear < 0.01 ? 'up' : 'moving'),
     onGround: fm.onGround, stall: fm.stall, pullUp: warnings.pullUp, gearWarn: warnings.gear,
     crashed: fm.crashed, crashReason: fm.crashReason,
+    armed: weapons.armed, gunAmmo: weapons.gunAmmo, missiles: weapons.missileCount, locked: !!weapons.lock, kills: weapons.kills,
     ap: { on: ap.engaged, at: ap.autoThrottle, hdg: Math.round(ap.targetHeading) % 360, alt: Math.round(ap.targetAlt * FT), spd: Math.round(ap.targetSpeed * KT) },
   });
 }
@@ -332,6 +405,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyP': command('ap'); break;
     case 'KeyT': command('at'); break;
     case 'KeyX': command('ab'); break;
+    case 'ShiftLeft': case 'ShiftRight': command('missile'); break;
     case 'KeyM': sound.setMuted(!sound.muted); break;
     case 'Escape': openMenu(); break;
     case 'Enter': if (state === 'crashed') startFlight(); break;
@@ -411,6 +485,7 @@ function hintText() {
     if (ias(fm) > d.vRotate * 0.92 && pilot.throttle > 0.5) return 'משוך עכשיו! הטה את החלק העליון של הטלפון לכיוונך';
     if (ias(fm) > 2 && pilot.throttle > 0.5) return `האץ עד ${Math.round(d.vRotate * KT)} קשר ואז משוך`;
   }
+  if (weapons.armed && !fm.onGround && weapons.kills === 0 && flightTime < 90 && fm.altitudeAGL > 100) return 'מטרות כתומות מסומנות במפה. תותח: Z או "תותח" בטלפון. טיל: Shift או "טיל", כשהמטרה במסגרת אדומה';
   if (d.engine === 'none' && flightTime < 25) return 'מתחת לעננים יש זרם עולה. הקף אותו בסיבובים כדי לטפס (הנקודות הלבנות במפה).';
   if (!fm.onGround && flightTime < 40 && fm.altitudeAGL > 30 && fm.altitudeAGL < 150 && d.gearRetractable && fm.gearDown && fm.verticalSpeed > 2) return 'המראה מוצלחת! אסוף גלגלים (G) ודשים (B)';
   return '';
@@ -524,6 +599,8 @@ function frame() {
   setPhoneStatus();
 
   peers.update(dt);
+  const firing = state === 'flying' && (keys.has('KeyZ') || (phone.input && performance.now() - phone.lastInput < 1000 && !!phone.input.gun));
+  weapons.update(dt, state === 'menu' ? null : fm, peers, firing);
   if (state === 'menu' || !fm) {
     updatePreview(elapsed);
     sendState();
@@ -546,6 +623,7 @@ function frame() {
     }
   }
   const wasCrashed = fm.crashed;
+  if (pendingKill) { fm.crash(pendingKill); pendingKill = null; }
   fm.update(dt);
   flightTime += dt;
   if (fm.crashed && !wasCrashed) {
@@ -572,12 +650,16 @@ function frame() {
   hud.update(fm, ap, {
     ias: ias(fm), cameraLabel: CAMERAS[camIndex].label, pullUp: warnings.pullUp, gearWarning: warnings.gear,
     hint: hintText(), showThermals: fm.def.engine === 'none', thermals: terrain.thermals,
-    peers: peers.list(), players: peers.count + 1,
+    peers: peers.list(), players: peers.count + 1, drones: weapons.droneList(),
   });
+  updateWeaponHud();
   sound.update(fm, warnings.pullUp || warnings.gear);
   sendState();
   renderer.render(scene, camera);
 }
+
+// handle for automated tests and debugging in the browser console
+window.__sim = { get fm() { return fm; }, weapons, peers };
 
 buildMenu();
 loadPhoneInfo();

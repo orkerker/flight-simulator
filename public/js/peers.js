@@ -27,8 +27,9 @@ function nameTag(text, color) {
 }
 
 export class Peers {
-  constructor(scene) {
+  constructor(scene, onCrash = () => {}) {
     this.scene = scene;
+    this.onCrash = onCrash; // (position) when another player's aircraft goes down
     this.map = new Map(); // id -> peer
   }
 
@@ -59,7 +60,9 @@ export class Peers {
     p.netVel.fromArray(msg.v);
     p.netQuat.fromArray(msg.q);
     p.heading = msg.h;
+    p.gun = !!msg.gun;
     p.recv = performance.now();
+    if (msg.crashed && !p.surf.crashed) this.onCrash(p.netPos.clone(), p.id, p.name);
     const [elev, ail, rud, flap, gear, spool, ab, sb] = msg.s;
     Object.assign(p.surf, { elev, ail, rud, flap, gear, spoolPos: spool, abPos: ab, speedBrake: sb, crashed: !!msg.crashed });
   }
@@ -87,6 +90,14 @@ export class Peers {
       p.model.root.visible = !p.surf.crashed;
       animateModel(p.model, p.surf, dt, false);
     }
+  }
+
+  /** For weapons: other players' aircraft that can be locked onto and hit. */
+  targets() {
+    return [...this.map.values()].map((p) => ({
+      id: p.id, name: p.name, pos: p.pos, vel: p.netVel, alive: !p.surf.crashed,
+      radius: Math.max(5, AIRCRAFT[p.ac].wingSpan * 0.55),
+    }));
   }
 
   /** For the minimap. */

@@ -28,6 +28,9 @@
       <div id="w-brake" class="warn small">בלמים</div>
     </div>
     <canvas id="minimap" width="200" height="200"></canvas>
+    <div id="gun-cross"></div>
+    <div id="lock-box"></div>
+    <div id="hit-msg"></div>
 
     <div id="panel" dir="ltr">
       <div class="col">
@@ -45,6 +48,12 @@
         <div class="kv"><label>גלגלים</label><b id="gear-val"></b></div>
         <div class="kv"><label>בלמים</label><b id="brk-val">—</b></div>
         <div class="kv"><label>עומס</label><b id="g-g">1.0G</b></div>
+      </div>
+      <div class="col weap hidden" id="weap-col">
+        <div class="kv"><label>תותח</label><b id="w-gun">0</b></div>
+        <div class="kv"><label>טילים</label><b id="w-msl">0</b></div>
+        <div class="kv"><label>הפלות</label><b id="w-kills">0</b></div>
+        <div class="kv"><label>נזק</label><b id="w-dmg">0%</b></div>
       </div>
       <div class="col ap">
         <div class="kv"><label>טייס אוטומטי</label><b id="ap-state">כבוי</b></div>
@@ -109,6 +118,8 @@
               <tr><td>V / B</td><td>דשים למטה / למעלה</td></tr>
               <tr><td>רווח</td><td>בלמים (ובלמי אוויר)</td></tr>
               <tr><td>X</td><td>מבער אחורי</td></tr>
+              <tr><td>Z (החזק)</td><td>תותח (מטוס קרב)</td></tr>
+              <tr><td>Shift</td><td>שיגור טיל (מטוס קרב)</td></tr>
               <tr><td>P / T</td><td>טייס אוטומטי / מצערת אוטומטית</td></tr>
               <tr><td>C</td><td>החלפת מצלמה (גרירת עכבר: הסתכלות)</td></tr>
               <tr><td>M</td><td>השתקה</td></tr>

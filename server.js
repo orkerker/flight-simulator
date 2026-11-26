@@ -153,17 +153,25 @@ function attachWs(server) {
         ws.room = String(msg.room || '').replace(/\D/g, '').slice(0, 6) || 'default';
         const r = roomOf(ws.room);
         (ws.role === 'phone' ? r.phones : r.sims).add(ws);
-        if (ws.role === 'sim') { ws.id = nextId++; allSims.add(ws); }
+        if (ws.role === 'sim') { ws.id = nextId++; allSims.add(ws); send(ws, { type: 'welcome', id: ws.id }); }
         console.log(`  [${new Date().toLocaleTimeString()}] + ${ws.role === 'phone' ? 'טלפון' : 'סימולטור'} התחבר, קוד ${ws.room} (${ws.addr})`);
         announce(ws.room);
         return;
       }
       if (!ws.room) return;
-      if (msg.type === 'pos' && ws.role === 'sim') {
-        msg.type = 'peer';
+      if (ws.role === 'sim' && (msg.type === 'pos' || msg.type === 'fx')) {
+        // positions and weapon effects (shots, missiles) go to everyone else in the world
+        if (msg.type === 'pos') msg.type = 'peer';
         msg.id = ws.id;
         const out = JSON.stringify(msg);
         for (const other of allSims) if (other !== ws) send(other, out);
+        return;
+      }
+      if (ws.role === 'sim' && msg.type === 'hit') {
+        // a shooter reports a hit on another player's aircraft: deliver it only to that player
+        for (const other of allSims) {
+          if (other.id === msg.target) send(other, { type: 'hit', from: ws.id, by: String(msg.by || '').slice(0, 20), weapon: msg.weapon, dmg: Number(msg.dmg) || 0 });
+        }
         return;
       }
       // Phones talk to simulators and vice versa, only within the same code.

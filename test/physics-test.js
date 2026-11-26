@@ -149,6 +149,26 @@ for (const id of AIRCRAFT_ORDER) {
 }
 function clamp01(x) { return Math.max(-1, Math.min(1, x)); }
 
+// ---- every powered aircraft must get off both runways and climb clear ----
+console.log('\n== takeoff from every runway ==');
+for (const id of AIRCRAFT_ORDER.filter((x) => !AIRCRAFT[x].startInAir)) {
+  const def = AIRCRAFT[id];
+  for (const a of AIRPORTS) {
+    const fm = new FlightModel(def, terrain);
+    fm.spawn(a);
+    const start = fm.pos.clone();
+    let lift = null;
+    fm.ctrl.throttle = 1;
+    run(fm, 70, () => {
+      fm.ctrl.pitch = fm.airspeed > def.vRotate ? 0.6 : 0;
+      if (fm.altitudeAGL > 60) fm.ctrl.pitch = 0.15;
+      if (!lift && !fm.onGround) lift = fm.pos.distanceTo(start);
+    });
+    const left = a.length - 70; // runway ahead of the start spot
+    check(!fm.crashed && lift !== null && lift < left, `${id} @ ${a.id}: airborne after ${lift ? Math.round(lift) : '-'} m of ${left} m ${fm.crashReason}`);
+  }
+}
+
 // ---- every in-air start must have room to fly hands-off toward the runway ----
 console.log('\n== in-air starts ==');
 for (const id of AIRCRAFT_ORDER) {

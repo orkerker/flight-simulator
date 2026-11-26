@@ -38,6 +38,10 @@ button small { display: block; font-size: 11px; opacity: 0.85; }
 .thr-head b { font: 700 20px monospace; color: #7dffb0; margin-inline-start: 4px; }
 .throttle.disabled { opacity: 0.45; }
 #b-ab { padding: 12px; font-weight: 700; }
+.weapons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.weapons button { padding: 12px 2px; font-weight: 700; font-size: 14px; }
+.gun.pressed { background: #c2410c; }
+.msl.locked { background: #b91c1c; box-shadow: 0 0 12px #ff4d4d; animation: blink 0.5s steps(2) infinite; }
 #b-ab.on { background: #ff7a1a; }
 
 .readouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }

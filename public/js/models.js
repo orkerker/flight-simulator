@@ -148,7 +148,7 @@ function flame(parent, f, y, radius, length) {
 }
 
 function emptyParts() {
-  return { props: [], flapsL: [], flapsR: [], ailL: [], ailR: [], elevators: [], rudders: [], gears: [], flames: [], speedBrakes: [], stabilator: null, hideInCockpit: [] };
+  return { props: [], flapsL: [], flapsR: [], ailL: [], ailR: [], elevators: [], rudders: [], gears: [], flames: [], speedBrakes: [], stabilator: null, hideInCockpit: [], missiles: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +232,20 @@ function buildFighter() {
   const sbPivot = new THREE.Group(); sbPivot.add(box(0.9, 0.05, 1.4, darkGrey, 0, 0, -0.7));
   sbHinge.add(sbPivot); root.add(sbHinge);
   p.speedBrakes.push({ pivot: sbPivot, angle: -0.9 });
+
+  // air-to-air missiles on pylons under the wings (same spots as the weapons' launch rails)
+  const mWhite = mat(0xe8e8e8), mDark = mat(0x3a3a3a);
+  for (const [x, y, z] of [[-4.1, -0.55, 2.2], [4.1, -0.55, 2.2], [-2.7, -0.55, 1.6], [2.7, -0.55, 1.6]]) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const body = mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.8, 8), mWhite); body.rotation.x = Math.PI / 2;
+    const nose = mesh(new THREE.ConeGeometry(0.1, 0.35, 8), mDark); nose.rotation.x = -Math.PI / 2; nose.position.z = -1.55;
+    const fins = box(0.5, 0.03, 0.3, mDark, 0, 0, 1.2), fins2 = box(0.03, 0.5, 0.3, mDark, 0, 0, 1.2);
+    const pylon = box(0.06, 0.3, 1.2, mat(0x8c96a0), 0, 0.22, 0);
+    g.add(body, nose, fins, fins2, pylon);
+    root.add(g);
+    p.missiles.push(g);
+  }
 
   p.gears.push(gearLeg(root, { x: 0, f: 4.5, topY: -0.6, gearHeight: 2.0, wheelR: 0.28, retract: { axis: 'x', sign: 1 } }, m));
   p.gears.push(gearLeg(root, { x: 1.4, f: -0.8, topY: -0.55, gearHeight: 2.0, wheelR: 0.38, wheelW: 0.25, retract: { axis: 'z', sign: -1 } }, m));
