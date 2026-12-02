@@ -41,6 +41,7 @@ button { font: inherit; cursor: pointer; }
 #panel { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center;
   background: rgba(8, 14, 22, 0.62); padding: 10px 16px; border-radius: 14px; backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.12); }
+#hud.cockpit #panel { display: none; }
 #panel .col { display: flex; flex-direction: column; gap: 8px; min-width: 110px; direction: rtl; }
 .readout { background: rgba(0, 0, 0, 0.35); border-radius: 8px; padding: 4px 10px; text-align: center; }
 .readout label, .kv label, .throttle label { display: block; font-size: 11px; color: #9fb3c8; }

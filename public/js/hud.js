@@ -31,6 +31,11 @@ export class Hud {
     const ias = info.ias;
     this.set('hud-name', d.name);
     this.set('hud-cam', info.cameraLabel);
+    if (info.wind) {
+      const wt = `🌬 רוח ${String(Math.round(info.wind.dirFrom) % 360).padStart(3, '0')}° · ${Math.round(info.wind.speed * KT)} קשר`;
+      const we = document.getElementById('hud-wind');
+      if (we.textContent !== wt) we.textContent = wt;
+    }
     const hp = document.getElementById('hud-players');
     const pt = info.players > 1 ? `👥 ${info.players} שחקנים בעולם` : '👤 לבד בעולם';
     if (hp.textContent !== pt) hp.textContent = pt;

@@ -6,7 +6,7 @@
   <title>סימולטור טיסה</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
   <link rel="stylesheet" href="css/sim.css">
-  <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js" } }</script>
+  <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js", "three/addons/": "/lib/three-addons/" } }</script>
 </head>
 <body>
   <div id="loading">טוען את העולם…</div>
@@ -17,6 +17,7 @@
       <span id="hud-name"></span>
       <span id="hud-cam"></span>
       <span id="hud-players"></span>
+      <span id="hud-wind"></span>
       <span id="phone-badge"></span>
     </div>
     <div id="hud-hint"></div>

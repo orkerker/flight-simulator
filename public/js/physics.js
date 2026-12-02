@@ -35,6 +35,7 @@ export class FlightModel {
     this.vel = new THREE.Vector3();
     this.quat = new THREE.Quaternion();
     this.omega = new THREE.Vector3();
+    this.wind = new THREE.Vector3(); // moving air (m/s, world frame), set from outside
     // pilot commands (set from outside every frame)
     this.ctrl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brakes: false, afterburner: false };
     this.reset();
@@ -160,7 +161,7 @@ export class FlightModel {
     const fwd = _fwd.set(0, 0, -1).applyQuaternion(this.quat);
     const up = _up.set(0, 1, 0).applyQuaternion(this.quat);
     const right = _right.set(1, 0, 0).applyQuaternion(this.quat);
-    const air = _air.copy(this.vel);
+    const air = _air.copy(this.vel).sub(this.wind);
     air.y -= this.terrain.liftAt(this.pos.x, this.pos.y, this.pos.z);
     const V = air.length();
     const u = air.dot(fwd), bx = air.dot(right), by = air.dot(up);

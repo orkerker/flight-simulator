@@ -83,6 +83,7 @@ const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/lib/three', express.static(path.join(__dirname, 'node_modules/three/build')));
+app.use('/lib/three-addons', express.static(path.join(__dirname, 'node_modules/three/examples/jsm')));
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/phone', (req, res) => res.redirect('/phone/'));
 

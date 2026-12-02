@@ -11,6 +11,9 @@ import { SoundEngine } from './audio.js';
 import { Connection } from './net.js';
 import { Peers } from './peers.js';
 import { Weapons, PEER_KILL_DAMAGE } from './weapons.js';
+import { Weather } from './weather.js';
+import { Cockpit } from './cockpit.js';
+import { Trail } from './trails.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -23,7 +26,8 @@ const CAMERAS = [
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const quality = { ratio: Math.min(window.devicePixelRatio, 2), frames: 0, time: 0 };
+renderer.setPixelRatio(quality.ratio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -33,7 +37,7 @@ renderer.domElement.id = 'view';
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 120000);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.3, 400000);
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -41,7 +45,8 @@ window.addEventListener('resize', () => {
 });
 
 const terrain = new Terrain();
-const world = buildWorld(scene, terrain);
+const world = buildWorld(scene, terrain, renderer);
+const weather = new Weather(terrain);
 const hud = new Hud(world.minimap);
 const sound = new SoundEngine();
 const peers = new Peers(scene, (pos, id, name) => {
@@ -79,7 +84,7 @@ let state = 'menu';             // 'menu' | 'flying' | 'crashed'
 let flightActive = false;       // a flight exists that can be resumed
 let selectedId = 'trainer';
 let selectedStart = 'main';
-let fm = null, model = null;
+let fm = null, model = null, cockpit = null;
 const ap = new Autopilot();
 const apOut = { pitch: 0, roll: 0, yaw: 0, throttle: 0 };
 let camIndex = 0;
@@ -87,17 +92,24 @@ const pilot = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brakes: false, afterburn
 const phone = { connected: false, input: null, lastInput: 0 };
 
 // ---------- aircraft setup ----------
-function setModel(id) {
+function setModel(id, withCockpit = false) {
   if (model) scene.remove(model.root);
   model = buildAircraftModel(id);
   scene.add(model.root);
+  cockpit = withCockpit ? new Cockpit(AIRCRAFT[id], model) : null;
 }
+
+// vapor from the wingtips in hard turns, contrails behind jets up high
+const vapor = [0, 1].map(() => new Trail(scene, { width: 0.3, life: 0.9, opacity: 0.5, max: 90 }));
+const contrails = [0, 1].map(() => new Trail(scene, { width: 1.5, grow: 2.2, life: 14, opacity: 0.65, max: 220, minStep: 30 }));
+function clearTrails() { for (const t of [...vapor, ...contrails]) t.clear(); }
 
 function airportFor(start) { return start === 'north' ? AIRPORTS[1] : AIRPORTS[0]; }
 
 function startFlight() {
   const def = AIRCRAFT[selectedId];
-  setModel(selectedId);
+  setModel(selectedId, true);
+  clearTrails();
   fm = new FlightModel(def, terrain);
   const airport = airportFor(selectedStart);
   fm.spawn(airport, selectedStart === 'air');
@@ -143,8 +155,7 @@ function openMenu() {
 function resume() {
   if (!flightActive || !fm) return;
   state = fm.crashed ? 'crashed' : 'flying';
-  if (model) scene.remove(model.root);
-  setModel(fm.def.id);
+  setModel(fm.def.id, true);
   model.root.visible = !fm.crashed;
   weapons.armed = !!fm.def.weapons; weapons.model = model;
   weapons.setArmed(weapons.armed); weapons.updateRails();
@@ -224,7 +235,6 @@ function updatePreview(t) {
   camera.up.set(0, 1, 0);
   camera.lookAt(p.x, p.y + 0.5, p.z);
   camera.fov = 50; camera.updateProjectionMatrix();
-  world.update(camera, p);
 }
 
 async function loadPhoneInfo() {
@@ -505,9 +515,11 @@ function updateCamera(dt) {
   _lookEuler.set(look.pitch, look.yaw, 0, 'YXZ');
   _look.setFromEuler(_lookEuler);
 
+  const sh = shakeOffset(dt);
+  camera.near = mode === 'cockpit' ? 0.05 : 0.3;
   if (mode === 'cockpit') {
     const [x, y, z] = def.camera.cockpit;
-    camera.position.set(x, y, z).applyQuaternion(fm.quat).add(fm.pos);
+    camera.position.set(x + sh.x, y + sh.y, z).applyQuaternion(fm.quat).add(fm.pos);
     _q.setFromEuler(_e.set(-0.06, 0, 0, 'YXZ'));
     camera.quaternion.copy(fm.quat).multiply(_look).multiply(_q);
     camera.fov = 70;
@@ -523,6 +535,7 @@ function updateCamera(dt) {
     _v2.set(0, def.camera.height * 0.35, -def.camera.chase * 0.4).applyQuaternion(_q).add(fm.pos);
     camera.up.set(0, 1, 0).applyQuaternion(_q);
     camera.lookAt(_v2);
+    camera.rotateX(sh.y * 0.8); camera.rotateY(sh.x * 0.8);
     camera.fov = 62;
   } else {
     const dist = flybyPos ? flybyPos.distanceTo(fm.pos) : Infinity;
@@ -542,6 +555,81 @@ function updateCamera(dt) {
     camera.fov = clamp((2 * Math.atan((def.wingSpan * 1.6) / Math.max(1, d2)) * 180) / Math.PI, 8, 60);
   }
   camera.updateProjectionMatrix();
+}
+
+// Camera shake: runway bumps, rougher on grass, turbulence, stall buffet, the thump of a
+// touchdown, and the head sagging a little under G.
+const shake = { t: 0, impulse: 0, g: 0, v: new THREE.Vector3() };
+function shakeOffset(dt) {
+  shake.t += dt;
+  let amp = 0;
+  if (!fm.crashed) {
+    if (fm.onGround) amp += Math.min(1, fm.groundSpeed / 35) * (fm.onRunway ? 0.005 : 0.022);
+    else amp += weather.turbulence * 0.0035;
+    if (!fm.onGround && fm.alpha > fm.stallAngle - 0.05) amp += 0.01 * Math.min(1, fm.airspeed / 20);
+  }
+  shake.impulse *= Math.exp(-dt * 7);
+  amp += shake.impulse;
+  const t = shake.t;
+  shake.g += ((fm.onGround || fm.crashed ? 0 : clamp(fm.gLoad - 1, -2, 7)) - shake.g) * Math.min(1, dt * 3);
+  return shake.v.set(
+    amp * (Math.sin(t * 37.1) * 0.6 + Math.sin(t * 23.3 + 1) * 0.4),
+    amp * (Math.sin(t * 41.7 + 2) * 0.6 + Math.sin(t * 29.9) * 0.4) - shake.g * 0.01,
+    0,
+  );
+}
+
+// ---------- tire smoke, dust, trails ----------
+const _w = new THREE.Vector3();
+function wheelPoints() {
+  const gears = model.parts.gears.map((g) => g.group.position).filter((p) => Math.abs(p.x) > 0.1);
+  const pts = gears.length ? gears : model.parts.gears.map((g) => g.group.position);
+  return pts.map((p) => new THREE.Vector3(p.x, -fm.def.gearHeight + 0.2, p.z).applyQuaternion(fm.quat).add(fm.pos));
+}
+function touchdown(sink) {
+  shake.impulse = Math.min(0.06, 0.008 + sink * 0.012);
+  if (fm.groundSpeed < 15) return;
+  sound.screech(Math.min(1, 0.3 + sink * 0.3));
+  const drift = fm.vel.clone().multiplyScalar(0.25);
+  for (const p of wheelPoints()) {
+    for (let i = 0; i < 4; i++) {
+      weapons.fx.add(p, { color: 0xd8d8d8, opacity: 0.55, size: 0.6 + fm.def.gearHeight * 0.25, grow: 5, life: 1.8 + Math.random(), vel: drift.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2)) });
+    }
+  }
+}
+let dustTimer = 0;
+function groundEffects(dt) {
+  dustTimer -= dt;
+  if (!fm.onGround || fm.crashed || fm.onRunway || fm.groundSpeed < 6 || dustTimer > 0) return;
+  dustTimer = 0.07;
+  for (const p of wheelPoints()) weapons.fx.add(p, { color: 0x9c8a6a, opacity: 0.45, size: 0.8, grow: 4, life: 1.6, vel: new THREE.Vector3(0, 1.2, 0) });
+}
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function updateTrails(dt) {
+  const tips = model.parts.lights.filter((l) => l.kind === 'strobe').map((l) => l.sprite.position);
+  const vaporOn = fm.crashed ? 0 : smoothstep(3.2, 6, fm.gLoad) * smoothstep(60, 120, fm.airspeed);
+  vapor.forEach((t, i) => {
+    if (tips[i]) t.push(_w.copy(tips[i]).applyQuaternion(fm.quat).add(fm.pos), vaporOn, dt);
+    t.update(camera);
+  });
+  const ex = model.parts.exhausts;
+  const conOn = fm.crashed || fm.def.engine !== 'jet' ? 0 : smoothstep(6500, 8000, fm.pos.y) * (0.5 + 0.5 * fm.spoolPos);
+  contrails.forEach((t, i) => {
+    if (ex[i]) t.push(_w.set(...ex[i]).applyQuaternion(fm.quat).add(fm.pos), conOn, dt);
+    t.update(camera);
+  });
+}
+
+// Lower the resolution on computers that cannot keep up.
+function adaptQuality(rawDt) {
+  quality.frames++; quality.time += rawDt;
+  if (quality.time < 3) return;
+  const fps = quality.frames / quality.time;
+  quality.frames = 0; quality.time = 0;
+  if (elapsed > 8 && fps < 38 && quality.ratio > 0.75) {
+    quality.ratio = Math.max(0.75, quality.ratio - 0.25);
+    renderer.setPixelRatio(quality.ratio);
+  }
 }
 
 // ---------- explosion ----------
@@ -594,8 +682,10 @@ const clock = new THREE.Clock();
 let elapsed = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   elapsed += dt;
+  adaptQuality(rawDt);
   setPhoneStatus();
 
   peers.update(dt);
@@ -603,6 +693,8 @@ function frame() {
   weapons.update(dt, state === 'menu' ? null : fm, peers, firing);
   if (state === 'menu' || !fm) {
     updatePreview(elapsed);
+    weather.update(dt, null);
+    world.update(camera, previewFm.pos, dt, weather.mean);
     sendState();
     renderer.render(scene, camera);
     return;
@@ -622,9 +714,13 @@ function frame() {
       if (ap.autoThrottle) { c.throttle = apOut.throttle; pilot.throttle = apOut.throttle; }
     }
   }
-  const wasCrashed = fm.crashed;
+  const wasCrashed = fm.crashed, wasOnGround = fm.onGround, sinkBefore = -fm.vel.y;
   if (pendingKill) { fm.crash(pendingKill); pendingKill = null; }
+  weather.update(dt, fm);
+  fm.wind.copy(weather.wind);
   fm.update(dt);
+  if (!wasOnGround && fm.onGround && !fm.crashed) touchdown(sinkBefore);
+  groundEffects(dt);
   flightTime += dt;
   if (fm.crashed && !wasCrashed) {
     explosion.trigger(fm.pos, Math.max(4, fm.def.wingSpan * 0.4));
@@ -642,15 +738,24 @@ function frame() {
 
   model.root.position.copy(fm.pos);
   model.root.quaternion.copy(fm.quat);
-  const cockpit = CAMERAS[camIndex].id === 'cockpit';
-  animateModel(model, fm, dt, cockpit);
+  const cockpitView = CAMERAS[camIndex].id === 'cockpit';
+  animateModel(model, fm, dt, cockpitView);
 
   updateCamera(dt);
-  world.update(camera, fm.pos);
+  world.update(camera, fm.pos, dt, weather.mean);
+  updateTrails(dt);
+  if (cockpit) {
+    const contacts = [...weapons.droneList().map((d) => ({ x: d.x, z: d.z, kind: 'drone' })), ...peers.list().map((o) => ({ x: o.x, z: o.z, kind: 'peer' }))];
+    cockpit.update({
+      fm, ap, ias: ias(fm), wind: weather.mean, warn: warnings.pullUp || fm.stall, caution: warnings.gear || ias(fm) > fm.def.vne,
+      weapons: weapons.armed ? weapons : null, contacts,
+    }, dt, cockpitView);
+  }
+  $('hud').classList.toggle('cockpit', cockpitView);
   hud.update(fm, ap, {
     ias: ias(fm), cameraLabel: CAMERAS[camIndex].label, pullUp: warnings.pullUp, gearWarning: warnings.gear,
     hint: hintText(), showThermals: fm.def.engine === 'none', thermals: terrain.thermals,
-    peers: peers.list(), players: peers.count + 1, drones: weapons.droneList(),
+    peers: peers.list(), players: peers.count + 1, drones: weapons.droneList(), wind: weather.mean,
   });
   updateWeaponHud();
   sound.update(fm, warnings.pullUp || warnings.gear);
@@ -659,7 +764,7 @@ function frame() {
 }
 
 // handle for automated tests and debugging in the browser console
-window.__sim = { get fm() { return fm; }, weapons, peers };
+window.__sim = { get fm() { return fm; }, weapons, peers, weather, renderer, camera, quality, command, scene };
 
 buildMenu();
 loadPhoneInfo();

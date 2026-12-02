@@ -3,9 +3,31 @@
 // In the helpers below, "f" means distance forward of the origin (so z = -f).
 
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, flatShading: true, ...extra });
-const GLASS = () => new THREE.MeshStandardMaterial({ color: 0x1b2a3a, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.85 });
+// Painted metal: fairly glossy, so the sky reflects along the fuselage.
+const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.25, ...extra });
+const GLASS = () => new THREE.MeshStandardMaterial({ color: 0x0e1822, roughness: 0.03, metalness: 0.95, transparent: true, opacity: 0.78 });
+
+/** Smooth normals across shared corners (rounded edges catch the light). */
+function smooth(geo) {
+  geo.deleteAttribute('normal');
+  geo.deleteAttribute('uv');
+  const g = mergeVertices(geo, 1e-3);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Extruded slab with rounded edges, `thickness` thick in total, centered on the extrusion axis. */
+function roundedExtrude(shape, thickness) {
+  const bevel = thickness * 0.42;
+  const depth = Math.max(0.002, thickness - 2 * bevel);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: Math.min(bevel, 0.09), bevelSegments: 3, curveSegments: 6,
+  });
+  geo.translate(0, 0, -depth / 2);
+  return smooth(geo);
+}
 
 function mesh(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
@@ -17,7 +39,7 @@ function mesh(geo, material, x = 0, y = 0, z = 0) {
 const box = (w, h, d, material, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), material, x, y, z);
 
 /** Body of revolution. profile: [[f, radius], ...] from nose to tail. */
-function fuselage(profile, material, y = 0, segments = 18) {
+function fuselage(profile, material, y = 0, segments = 36) {
   const pts = profile.map(([f, r]) => new THREE.Vector2(Math.max(r, 0.001), f)).reverse(); // increasing f
   const geo = new THREE.LatheGeometry(pts, segments);
   geo.rotateX(-Math.PI / 2); // lathe axis (y) -> forward (-z)
@@ -29,18 +51,16 @@ function fuselage(profile, material, y = 0, segments = 18) {
 /** Flat planform lying in the horizontal plane. points: [[x, f], ...]. */
 function planform(points, thickness, material, y = 0) {
   const shape = new THREE.Shape(points.map(([x, f]) => new THREE.Vector2(x, f)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  const geo = roundedExtrude(shape, thickness);
   geo.rotateX(-Math.PI / 2);         // shape y (forward) -> -z, extrusion -> +y
-  geo.translate(0, -thickness / 2, 0);
   return mesh(geo, material, 0, y, 0);
 }
 
 /** Vertical fin. points: [[f, up], ...]. */
 function fin(points, thickness, material, x = 0) {
   const shape = new THREE.Shape(points.map(([f, u]) => new THREE.Vector2(f, u)));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  const geo = roundedExtrude(shape, thickness);
   geo.rotateY(Math.PI / 2);          // shape x (forward) -> -z, extrusion -> +x
-  geo.translate(-thickness / 2, 0, 0);
   return mesh(geo, material, x, 0, 0);
 }
 
@@ -91,7 +111,7 @@ function gearLeg(parent, { x, f, topY, gearHeight, wheelR, wheelW = 0.2, twin = 
   group.position.set(x, topY, -f);
   const wheelY = -gearHeight + wheelR - topY;
   group.add(rod([0, 0, 0], [0, wheelY, 0], Math.max(0.05, wheelR * 0.18), materials.strut));
-  const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 14);
+  const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 24);
   wheelGeo.rotateZ(Math.PI / 2);
   const offsets = twin ? [-wheelW * 0.75, wheelW * 0.75] : [0];
   for (const o of offsets) group.add(mesh(wheelGeo, materials.tire, o, wheelY, 0));
@@ -148,7 +168,55 @@ function flame(parent, f, y, radius, length) {
 }
 
 function emptyParts() {
-  return { props: [], flapsL: [], flapsR: [], ailL: [], ailR: [], elevators: [], rudders: [], gears: [], flames: [], speedBrakes: [], stabilator: null, hideInCockpit: [], missiles: [] };
+  return { props: [], flapsL: [], flapsR: [], ailL: [], ailR: [], elevators: [], rudders: [], gears: [], flames: [], speedBrakes: [], stabilator: null, hideInCockpit: [], missiles: [], lights: [], exhausts: [] };
+}
+
+// ---------- lights ----------
+let glowTex = null;
+function glow() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.2, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.15)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+
+/**
+ * Navigation lights (steady red left, green right, white tail), white wingtip strobes
+ * and a red flashing beacon. kind: 'nav' | 'strobe' | 'beacon'.
+ */
+function light(p, [x, y, z], color, kind, size = 1) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glow(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+  }));
+  sprite.position.set(x, y, z);
+  sprite.scale.setScalar(size);
+  sprite.renderOrder = 6;
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06 * size, 8, 6), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  bulb.position.set(x, y, z);
+  p.lights.push({ sprite, bulb, kind, size, phase: Math.random() });
+  return [sprite, bulb];
+}
+
+function addLights(root, p, { left, right, tail, beacons = [] }) {
+  root.add(...light(p, left, 0xff2a1a, 'nav'), ...light(p, right, 0x2aff5a, 'nav'), ...light(p, tail, 0xffffff, 'nav', 0.8));
+  root.add(...light(p, left, 0xffffff, 'strobe', 2.6), ...light(p, right, 0xffffff, 'strobe', 2.6));
+  for (const b of beacons) root.add(...light(p, b, 0xff2010, 'beacon', 1.6));
+}
+
+/** Helmeted pilot, seen from outside only. */
+function pilotHead(root, p, x, y, z, color = 0xe8e8e8) {
+  const head = mesh(new THREE.SphereGeometry(0.13, 16, 12), mat(color, { roughness: 0.3 }), x, y, z);
+  const visor = mesh(new THREE.SphereGeometry(0.135, 16, 8, -0.9, 1.8, 1.1, 0.7), mat(0x1a1a1a, { roughness: 0.05, metalness: 0.9 }), x, y, z);
+  visor.rotation.y = Math.PI;
+  const body = mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.4, 12), mat(0x4a5a3a, { roughness: 0.8 }), x, y - 0.3, z + 0.05);
+  root.add(head, visor, body);
+  p.hideInCockpit.push(head, visor, body);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +250,8 @@ function buildTrainer() {
   p.rudders.push(vSurface(root, -4.0, 0.15, -4.0, 1.55, 0.4, 0.07, red));
 
   p.props.push(propeller(root, 4.05, 0.05, 0.95, 2, m));
+  addLights(root, p, { left: [-5.52, 0.95, -0.05], right: [5.52, 0.95, -0.05], tail: [0, 1.5, 4.05], beacons: [[0, 1.6, 3.85]] });
+  pilotHead(root, p, -0.25, 0.42, -0.85);
 
   // fixed tricycle gear
   p.gears.push(gearLeg(root, { x: 1.15, f: -0.4, topY: -0.45, gearHeight: 1.45, wheelR: 0.3 }, m));
@@ -226,6 +296,7 @@ function buildFighter() {
   nozzle.rotation.x = Math.PI / 2; nozzle.material.side = THREE.DoubleSide;
   root.add(nozzle);
   p.flames.push(flame(root, -7.75, 0, 0.45, 3.2));
+  p.exhausts.push([0, 0, 7.9]);
 
   // speed brake on the spine
   const sbHinge = new THREE.Group(); sbHinge.position.set(0, 0.95, 1.5);
@@ -246,6 +317,9 @@ function buildFighter() {
     root.add(g);
     p.missiles.push(g);
   }
+
+  addLights(root, p, { left: [-5.05, -0.15, 2.9], right: [5.05, -0.15, 2.9], tail: [0, 3.9, 7.05], beacons: [[0, -1.0, 0.5]] });
+  pilotHead(root, p, 0, 0.85, -3.55, 0x6b7280);
 
   p.gears.push(gearLeg(root, { x: 0, f: 4.5, topY: -0.6, gearHeight: 2.0, wheelR: 0.28, retract: { axis: 'x', sign: 1 } }, m));
   p.gears.push(gearLeg(root, { x: 1.4, f: -0.8, topY: -0.55, gearHeight: 2.0, wheelR: 0.38, wheelW: 0.25, retract: { axis: 'z', sign: -1 } }, m));
@@ -285,6 +359,7 @@ function buildAirliner() {
     const inlet = mesh(new THREE.CircleGeometry(0.9, 18), dark, 6 * s, -2.4, -5.21);
     inlet.rotation.y = Math.PI; root.add(inlet);
     root.add(box(0.35, 0.9, 3.0, grey, 6 * s, -1.6, -2.4));
+    p.exhausts.push([6 * s, -2.4, -0.6]);
   }
 
   // tail
@@ -294,6 +369,8 @@ function buildAirliner() {
   p.elevators.push(hSurface(root, 0.8, tte(0.8) + 0.8, 6.0, tte(6) + 0.8, 0.8, 0.2, grey, 0.6));
   root.add(fin([[-12.5, 1.5], [-17.3, 8.5], [-19.0, 8.5], [-19.2, 1.0]], 0.35, blue));
   p.rudders.push(vSurface(root, -18.3, 1.6, -18.55, 8.3, 0.9, 0.3, blue));
+
+  addLights(root, p, { left: [-17.05, -1.25, 4.4], right: [17.05, -1.25, 4.4], tail: [0, 0.4, 19.15], beacons: [[0, 2.05, -2], [0, -2.05, -2]] });
 
   p.gears.push(gearLeg(root, { x: 0, f: 15, topY: -1.6, gearHeight: 3.4, wheelR: 0.45, wheelW: 0.3, twin: true, retract: { axis: 'x', sign: 1 } }, m));
   p.gears.push(gearLeg(root, { x: 3.2, f: -1.0, topY: -1.3, gearHeight: 3.4, wheelR: 0.62, wheelW: 0.4, twin: true, retract: { axis: 'z', sign: -1 } }, m));
@@ -332,6 +409,7 @@ function buildGlider() {
   root.add(box(2.8, 0.06, 0.4, white, 0, 1.53, 4.75));
   p.elevators.push(hSurface(root, -1.4, -4.95, 1.4, -4.95, 0.25, 0.05, red, 1.53));
 
+  pilotHead(root, p, 0, 0.3, -1.55, 0xf2f2f2);
   p.gears.push(gearLeg(root, { x: 0, f: -0.2, topY: -0.38, gearHeight: 0.8, wheelR: 0.19, wheelW: 0.12 }, m));
   root.add(box(0.1, 0.1, 0.9, mat(0x444444), 0, -0.47, -2.2)); // nose skid
   return { root, parts: p };
@@ -376,6 +454,16 @@ export function animateModel(model, fm, dt, cockpit = false) {
     g.group.visible = fm.gear > 0.02;
     if (g.retract.axis === 'x') g.group.rotation.x = g.retract.sign * up * Math.PI / 2;
     else g.group.rotation.z = g.retract.sign * up * Math.PI / 2;
+  }
+  const t = performance.now() / 1000;
+  for (const l of p.lights) {
+    let on = 1;
+    if (l.kind === 'strobe') { const k = (t + l.phase * 0.1) % 1.3; on = k < 0.05 || (k > 0.16 && k < 0.2) ? 1 : 0; }
+    else if (l.kind === 'beacon') on = Math.max(0, Math.sin((t + l.phase) * Math.PI * 2 * 0.9)) ** 6;
+    if (fm.crashed) on = 0;
+    l.sprite.visible = on > 0.02;
+    l.sprite.material.opacity = on;
+    if (l.kind !== 'nav') l.bulb.visible = on > 0.3;
   }
   for (const f of p.flames) {
     const power = fm.crashed ? 0 : fm.spoolPos * 0.35 + fm.abPos;

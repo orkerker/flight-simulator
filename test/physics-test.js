@@ -4,6 +4,7 @@ import { Terrain, AIRPORTS } from '../public/js/terrain.js';
 import { AIRCRAFT, AIRCRAFT_ORDER } from '../public/js/aircraft.js';
 import { FlightModel } from '../public/js/physics.js';
 import { Autopilot } from '../public/js/autopilot.js';
+import { Weather } from '../public/js/weather.js';
 
 const KT = 1.94384, FT = 3.28084;
 let failures = 0;
@@ -179,6 +180,34 @@ for (const id of AIRCRAFT_ORDER) {
     run(fm, 45, () => { minAgl = Math.min(minAgl, fm.altitudeAGL); });
     check(!fm.crashed && minAgl > 120, `${id} @ ${a.id}: min ${Math.round(minAgl * FT)} ft AGL over 45 s ${fm.crashReason}`);
   }
+}
+
+// ---- wind and turbulence: crosswind takeoff from the north runway, then autopilot ----
+console.log('\n== wind and turbulence ==');
+for (const id of AIRCRAFT_ORDER.filter((x) => !AIRCRAFT[x].startInAir)) {
+  const def = AIRCRAFT[id];
+  const fm = new FlightModel(def, terrain);
+  const w = new Weather(terrain);
+  fm.spawn(AIRPORTS[1]);
+  fm.ctrl.throttle = 1;
+  let maxTurb = 0;
+  const windy = (fn) => (t) => { w.update(DT, fm); fm.wind.copy(w.wind); maxTurb = Math.max(maxTurb, w.turbulence); fn?.(t); };
+  run(fm, 60, windy(() => {
+    fm.ctrl.pitch = fm.airspeed > def.vRotate ? 0.6 : 0;
+    if (fm.altitudeAGL > 60) fm.ctrl.pitch = 0.15;
+    fm.ctrl.roll = -fm.bank * 1.5; // keep wings level against the bumps
+  }));
+  check(!fm.crashed, `${id}: crosswind takeoff (wind ${Math.round(w.dirFrom)}° ${(w.speed * KT).toFixed(0)} kt) ${fm.crashReason}`);
+  fm.pos.y += 600;
+  const ap = new Autopilot();
+  ap.engage(fm); ap.setAutoThrottle(true, fm);
+  const out = { ...fm.ctrl };
+  let maxErr = 0;
+  run(fm, 90, windy((t) => {
+    ap.update(fm, DT, out); fm.ctrl.pitch = out.pitch; fm.ctrl.roll = out.roll; fm.ctrl.yaw = out.yaw; fm.ctrl.throttle = out.throttle;
+    if (t > 20) maxErr = Math.max(maxErr, Math.abs(fm.pos.y - ap.targetAlt));
+  }));
+  check(!fm.crashed && maxErr < 45, `${id}: autopilot in turbulence holds altitude within ${(maxErr * FT).toFixed(0)} ft (turbulence up to ${maxTurb.toFixed(2)} m/s) ${fm.crashReason}`);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');

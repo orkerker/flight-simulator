@@ -4,7 +4,7 @@
 // World axes: +X = east, -Z = north, +Y = up. Units: meters.
 
 export const WORLD_SIZE = 40000;      // meters, square
-export const SEGMENTS = 400;          // grid cells per side
+export const SEGMENTS = 800;          // grid cells per side (50 m cells)
 export const CELL = WORLD_SIZE / SEGMENTS;
 export const HALF = WORLD_SIZE / 2;
 export const SEA_LEVEL = 0;
@@ -74,6 +74,11 @@ export class Terrain {
         awayFromAirports = Math.min(awayFromAirports, smoothstep(1800, 6000, d));
       }
       h += Math.pow(ridge, 3) * 1700 * mask * awayFromAirports;
+      // finer ridges and gullies on the mountain flanks
+      const ridge2 = 1 - Math.abs(n2(x / 1300 + 7.1, z / 1300 - 2.9));
+      h += (Math.pow(ridge2, 2) - 0.45) * 160 * mask * awayFromAirports * smoothstep(0.15, 0.6, ridge);
+      // small hills and dips everywhere else
+      h += n1(x / 700 + 11.3, z / 700 - 5.1) * 14 + n3(x / 260 - 3.3, z / 260 + 8.8) * 4;
       // island: sink everything toward the edges into the sea
       const r = Math.hypot(x, z) / (HALF * 0.8);
       h -= smoothstep(0.72, 1.0, r) * 700;

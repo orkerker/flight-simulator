@@ -85,6 +85,18 @@ export class SoundEngine {
     src.start(t); src.stop(t + 2);
   }
 
+  /** Tires spinning up on touchdown. */
+  screech(volume = 1) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(1400, t + 0.35);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * volume, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    src.connect(bp).connect(g).connect(this.master);
+    src.start(t, Math.random()); src.stop(t + 0.5);
+  }
+
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.05);
