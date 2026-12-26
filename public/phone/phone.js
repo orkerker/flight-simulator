@@ -276,8 +276,10 @@ function render() {
     for (const b of document.querySelectorAll('[data-ac]')) b.classList.toggle('on', b.dataset.ac === sim.selected);
     for (const b of document.querySelectorAll('[data-start]')) {
       b.classList.toggle('on', b.dataset.start === sim.start);
-      b.disabled = sim.selected === 'glider' && b.dataset.start !== 'air';
+      b.disabled = !!sim.selectedInAir && b.dataset.start !== 'air';
     }
+    $('m-sel').textContent = sim.selName ? `מטוס: ${sim.selName} (חיפוש מכל סוגי המטוסים: במחשב)` : '';
+    $('m-route').textContent = sim.from ? `מסלול: ${sim.from}${sim.to ? ' ← ' + sim.to : ' (טיסה מקומית)'}` : '';
     $('m-resume').classList.toggle('hidden', !sim.canResume);
     renderConn();
     return;

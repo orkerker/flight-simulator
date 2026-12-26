@@ -10,6 +10,7 @@
 </head>
 <body>
   <div id="loading">טוען את העולם…</div>
+  <div id="busy" class="hidden"><div>🌍 <span id="busy-text">בונה את האזור…</span></div></div>
 
   <!-- in-flight HUD -->
   <div id="hud" class="hidden">
@@ -18,6 +19,8 @@
       <span id="hud-cam"></span>
       <span id="hud-players"></span>
       <span id="hud-wind"></span>
+      <span id="hud-nav" class="hidden"></span>
+      <span id="hud-time" class="hidden"></span>
       <span id="phone-badge"></span>
     </div>
     <div id="hud-hint"></div>
@@ -70,17 +73,38 @@
   <div id="menu" class="hidden">
     <div class="menu-inner">
       <h1>✈ סימולטור טיסה</h1>
-      <p class="sub">שלוט במטוס בעזרת הטלפון: הטה אותו כמו הגה.</p>
+      <p class="sub">בחר מטוס מכל סוגי המטוסים, בחר על כדור הארץ מאיפה ממריאים ולאן טסים, ושלוט בעזרת הטלפון כמו הגה.</p>
       <div class="menu-grid">
-        <section>
-          <label class="pilot">שם הטייס (יופיע לשחקנים האחרים): <input id="pilot-name" maxlength="20"></label>
-          <h2>1. בחר מטוס</h2>
+        <section class="sec-ac">
+          <label class="pilot">שם הטייס: <input id="pilot-name" maxlength="20"></label>
+          <h2>1. בחר מטוס <small id="ac-count"></small></h2>
+          <input id="ac-search" class="search" type="search" autocomplete="off" placeholder="חפש: 737, F-16, ססנה, ג'מבו, דאון, ספיטפייר…">
+          <div id="ac-cats" class="chips"></div>
           <div id="aircraft-list"></div>
-          <h2>2. נקודת התחלה</h2>
+          <div id="ac-detail"></div>
+        </section>
+        <section class="sec-route">
+          <h2>2. מאיפה ממריאים ולאן טסים</h2>
+          <div id="pick-mode" class="seg route-pick">
+            <button data-pick="from" class="on"><span class="dot g"></span>המראה: <b id="from-name">—</b></button>
+            <button data-pick="to"><span class="dot r"></span>נחיתה: <b id="to-name">—</b></button>
+          </div>
+          <div id="globe-wrap">
+            <canvas id="globe"></canvas>
+            <div id="globe-tip"></div>
+            <div id="globe-help">גרור לסיבוב · גלגלת לזום · לחץ על שדה תעופה (נקודה צהובה) או על כל מקום בעולם</div>
+            <div id="globe-loading">טוען מפת עולם…</div>
+          </div>
+          <div class="apt-row">
+            <input id="apt-search" class="search" type="search" autocomplete="off" placeholder="חפש שדה תעופה: עיר או קוד (TLV, לונדון, JFK…)">
+            <button id="btn-no-dest" class="small">ללא יעד (טיסה מקומית)</button>
+          </div>
+          <div id="apt-results"></div>
+          <p id="route-info" class="route-info"></p>
+          <h2>3. נקודת התחלה</h2>
           <div id="start-list" class="seg">
-            <button data-start="main" class="on">מסלול בשדה הראשי</button>
-            <button data-start="north">מסלול בשדה הצפוני</button>
-            <button data-start="air">באוויר, בגישה לנחיתה</button>
+            <button data-start="runway" class="on">🛫 על המסלול, מוכן להמראה</button>
+            <button data-start="air">🛬 באוויר, בגישה לנחיתה</button>
           </div>
           <p id="start-note" class="note"></p>
           <div class="actions">
@@ -122,6 +146,9 @@
               <tr><td>Z (החזק)</td><td>תותח (מטוס קרב)</td></tr>
               <tr><td>Shift</td><td>שיגור טיל (מטוס קרב)</td></tr>
               <tr><td>P / T</td><td>טייס אוטומטי / מצערת אוטומטית</td></tr>
+              <tr><td>N</td><td>טייס אוטומטי: כוון ליעד</td></tr>
+              <tr><td>K</td><td>האצת זמן (x1 / x2 / x4 / x8 / x16)</td></tr>
+              <tr><td>J</td><td>דלג לגישה לנחיתה ביעד</td></tr>
               <tr><td>C</td><td>החלפת מצלמה (גרירת עכבר: הסתכלות)</td></tr>
               <tr><td>M</td><td>השתקה</td></tr>
               <tr><td>Esc / Enter</td><td>תפריט / טיסה מחדש</td></tr>

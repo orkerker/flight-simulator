@@ -79,7 +79,7 @@ export class Hud {
     this.set('hud-hint', info.hint || '');
 
     this.drawAttitude(fm);
-    this.drawMap(fm, info.showThermals ? info.thermals : null, info.peers, info.drones);
+    this.drawMap(fm, info.showThermals ? info.thermals : null, info.peers, info.drones, info.nav);
   }
 
   drawAttitude(fm) {
@@ -129,7 +129,7 @@ export class Hud {
     g.beginPath(); g.arc(cx, cy, W / 2 - 2, 0, Math.PI * 2); g.stroke();
   }
 
-  drawMap(fm, thermals, peers = [], drones = []) {
+  drawMap(fm, thermals, peers = [], drones = [], nav = null) {
     const g = this.map, S = g.canvas.width;
     const toMap = (x, z) => [((x + HALF) / WORLD_SIZE) * S, ((z + HALF) / WORLD_SIZE) * S];
     g.drawImage(this.mapImage, 0, 0, S, S);
@@ -164,5 +164,14 @@ export class Hud {
     g.beginPath(); g.moveTo(0, -8); g.lineTo(5, 6); g.lineTo(0, 3); g.lineTo(-5, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();
     g.fillStyle = '#fff'; g.font = 'bold 11px sans-serif'; g.fillText('N', S / 2, 12);
+    if (nav) {
+      // the destination lies this way: an arrow on the edge of the map
+      const b = nav.bearing * Math.PI / 180, R = S / 2 - 14;
+      g.save();
+      g.translate(S / 2 + Math.sin(b) * R, S / 2 - Math.cos(b) * R); g.rotate(b);
+      g.fillStyle = '#ffd27a'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, -9); g.lineTo(7, 6); g.lineTo(0, 2); g.lineTo(-7, 6); g.closePath(); g.fill(); g.stroke();
+      g.restore();
+    }
   }
 }

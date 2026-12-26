@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { AIRCRAFT } from './aircraft.js';
 
 // Painted metal: fairly glossy, so the sky reflects along the fuselage.
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.25, ...extra });
@@ -221,9 +222,9 @@ function pilotHead(root, p, x, y, z, color = 0xe8e8e8) {
 
 // ---------------------------------------------------------------------------
 
-function buildTrainer() {
+function buildTrainer(spec = {}) {
   const root = new THREE.Group(), p = emptyParts();
-  const white = mat(0xf2f2ee), red = mat(0xc8312b), dark = mat(0x333333);
+  const white = mat(spec.color && spec.color !== 0xf4f5f7 ? spec.color : 0xf2f2ee), red = mat(spec.accent ?? 0xc8312b), dark = mat(0x333333);
   const m = { strut: mat(0x999999), tire: mat(0x1a1a1a), spinner: red, blade: dark };
 
   const body = fuselage([[4.0, 0], [3.95, 0.34], [3.6, 0.55], [2.6, 0.63], [1.4, 0.66], [0, 0.6], [-1.5, 0.42], [-3, 0.25], [-4.2, 0.12], [-4.3, 0]], white, 0.05);
@@ -260,9 +261,10 @@ function buildTrainer() {
   return { root, parts: p };
 }
 
-function buildFighter() {
+function buildFighter(spec = {}) {
   const root = new THREE.Group(), p = emptyParts();
-  const grey = mat(0x8c96a0), darkGrey = mat(0x5d666e), metal = mat(0x3b3b3b, { metalness: 0.8, roughness: 0.4 });
+  const base = spec.color ?? 0x8c96a0;
+  const grey = mat(base), darkGrey = mat(new THREE.Color(base).multiplyScalar(0.68)), metal = mat(0x3b3b3b, { metalness: 0.8, roughness: 0.4 });
   const m = { strut: mat(0xbbbbbb), tire: mat(0x1a1a1a) };
 
   const body = fuselage([[8, 0], [7.2, 0.25], [6, 0.5], [4.5, 0.75], [3, 0.9], [0, 1.0], [-3, 0.95], [-5.5, 0.75], [-6.8, 0.6], [-7, 0.55]], grey);
@@ -327,7 +329,7 @@ function buildFighter() {
   return { root, parts: p };
 }
 
-function buildAirliner() {
+function buildAirliner(spec = {}) {
   const root = new THREE.Group(), p = emptyParts();
   const white = mat(0xf4f5f7), blue = mat(0x1f4e9c), grey = mat(0xb9bec6), dark = mat(0x22252a);
   const m = { strut: mat(0xaaaaaa), tire: mat(0x1a1a1a) };
@@ -378,7 +380,7 @@ function buildAirliner() {
   return { root, parts: p };
 }
 
-function buildGlider() {
+function buildGlider(spec = {}) {
   const root = new THREE.Group(), p = emptyParts();
   const white = mat(0xffffff), red = mat(0xd23a2a);
   const m = { strut: mat(0x999999), tire: mat(0x1a1a1a) };
@@ -415,13 +417,260 @@ function buildGlider() {
   return { root, parts: p };
 }
 
+// ---------------------------------------------------------------------------
+// Any real aircraft, built to its real size from a few numbers (see aircraft.js):
+// fuselage length and radius, span, wing position and sweep, tail layout, engines.
+
+function darker(hex, k) { const c = new THREE.Color(hex); c.multiplyScalar(k); return c; }
+
+function buildGeneric(s, def) {
+  const root = new THREE.Group(), p = emptyParts();
+  const { length: L, span, R } = s;
+  const half = span / 2, nose = L / 2, tail = -L / 2;
+  const DEG = Math.PI / 180;
+  const body = mat(s.color), accent = mat(s.accent);
+  const wingMat = s.military ? mat(darker(s.color, 0.92)) : mat(0xc3c8cf);
+  const dark = mat(0x1e2126, { roughness: 0.3 }), metal = mat(0x8a8f96, { metalness: 0.7, roughness: 0.35 });
+  const m = { strut: mat(0xb0b0b0), tire: mat(0x1a1a1a), spinner: s.military ? mat(darker(s.color, 0.7)) : accent, blade: mat(0x26282b) };
+  const hide = (...o) => { root.add(...o); p.hideInCockpit.push(...o); };
+  const noseProp = s.engine === 'prop' && (s.mount === 'nose' || s.mount === 'tri');
+
+  // ---- fuselage ----
+  const noseLen = noseProp ? Math.max(R * 1.4, L * 0.1) : s.delta ? L * 0.2 : s.noTail ? L * 0.35 : Math.max(R * 2.2, L * 0.085);
+  const tailLen = s.noTail ? L * 0.25 : L * (s.delta ? 0.14 : 0.3);
+  const profile = [
+    [nose, noseProp ? R * 0.42 : 0], [nose - noseLen * 0.08, R * (noseProp ? 0.6 : 0.36)], [nose - noseLen * 0.3, R * 0.74],
+    [nose - noseLen * 0.65, R * 0.94], [nose - noseLen, R], [tail + tailLen, R], [tail + tailLen * 0.55, R * 0.66],
+    [tail + tailLen * 0.15, R * 0.28], [tail, R * 0.1],
+  ];
+  const fus = fuselage(profile, body, 0, 28);
+  if (s.doubleDeck) fus.scale.y = 1.2;
+  if (s.noTail) fus.scale.y = 0.5;
+  hide(fus);
+  if (s.hump) {
+    const hump = fuselage([[nose - L * 0.05, 0], [nose - L * 0.09, R * 0.5], [nose - L * 0.15, R * 0.72], [nose - L * 0.3, R * 0.7], [nose - L * 0.4, 0.01]], body, R * 0.42, 24);
+    hide(hump);
+  }
+  const cabinLen = L - noseLen - tailLen * 0.7;
+  const cabinMid = (nose - noseLen + tail + tailLen * 0.7) / 2;
+  if (s.windows) {
+    const yTop = s.doubleDeck ? [R * 0.62, R * 0.08] : [R * 0.22];
+    for (const side of [-1, 1]) {
+      for (const y of yTop) hide(box(0.05, Math.max(0.1, R * 0.14), cabinLen * 0.9, dark, side * R * 0.985 * (s.doubleDeck && y > 0.3 * R ? 0.86 : 1), y, -cabinMid));
+      hide(box(0.04, Math.max(0.06, R * 0.07), cabinLen, accent, side * R * 0.995, -R * 0.12, -cabinMid));
+    }
+  }
+  // cockpit glass: a windscreen band on airliners, a bubble canopy on small aircraft
+  if (R > 0.9 && !noseProp) {
+    const ws = box(R * 1.15, R * 0.3, R * 0.55, GLASS(), 0, R * 0.48, -(nose - noseLen * 0.62));
+    ws.rotation.x = -0.35;
+    hide(ws);
+  } else {
+    const canopy = mesh(new THREE.SphereGeometry(1, 16, 10), GLASS(), 0, R * 0.72, -(nose - noseLen - L * 0.1));
+    canopy.scale.set(R * 0.75, R * 0.62, Math.max(R * 1.8, L * 0.1));
+    hide(canopy);
+    if (!s.windows) pilotHead(root, p, 0, R * 0.55, -(nose - noseLen - L * 0.1), s.military ? 0x6b7280 : 0xe8e8e8);
+  }
+
+  // ---- wing ----
+  const taper = s.delta ? 0.06 : s.noTail ? 0.08 : s.engine === 'prop' ? 0.55 : 0.3;
+  const mac = span / s.ar;
+  const cr = s.delta ? L * 0.5 : s.noTail ? L * 0.95 : (2 * mac) / (1 + taper);
+  const ct = Math.max(0.3, cr * taper);
+  const sw = Math.tan(s.sweep * DEG);
+  const wingF = s.noTail ? L * 0.48 - cr / 2 : s.delta ? -L * 0.1 : s.mount === 'rear' ? -L * 0.07 : L * 0.04;
+  const rootLE = wingF + cr / 2, rootTE = wingF - cr / 2;
+  const tipLE = rootLE - half * sw, tipTE = tipLE - ct;
+  const wy = s.noTail ? 0 : s.highWing ? R * 0.82 : -R * 0.6;
+  const thick = Math.max(0.1, cr * (s.delta ? 0.035 : 0.1));
+  root.add(planform([[-half, tipLE], [0, rootLE], [half, tipLE], [half, tipTE], [0, rootTE], [-half, tipTE]], thick, s.noTail ? body : wingMat, wy));
+  const le = (x) => rootLE - Math.abs(x) * sw;
+  const te = (x) => rootTE + (tipTE - rootTE) * (Math.abs(x) / half);
+  const c = Math.max(0.15, Math.min(cr, ct * 2) * 0.24);
+  const inner = Math.min(half * 0.5, R * 1.1);
+  p.flapsL.push(hSurface(root, -half * 0.58, te(half * 0.58) + c, -inner, te(inner) + c, c, thick * 0.6, wingMat, wy));
+  p.flapsR.push(hSurface(root, inner, te(inner) + c, half * 0.58, te(half * 0.58) + c, c, thick * 0.6, wingMat, wy));
+  p.ailL.push(hSurface(root, -half * 0.93, te(half * 0.93) + c, -half * 0.62, te(half * 0.62) + c, c, thick * 0.6, wingMat, wy));
+  p.ailR.push(hSurface(root, half * 0.62, te(half * 0.62) + c, half * 0.93, te(half * 0.93) + c, c, thick * 0.6, wingMat, wy));
+  if (def.speedBrakeCD > 0) {
+    for (const sd of [-1, 1]) {
+      const x1 = sd > 0 ? inner * 1.4 : -half * 0.5, x2 = sd > 0 ? half * 0.5 : -inner * 1.4;
+      const pivot = hSurface(root, x1, te(x1) + c * 2.2, x2, te(x2) + c * 2.2, c, thick * 0.15, wingMat, wy + thick * 0.55);
+      p.speedBrakes.push({ pivot, angle: -0.8 });
+    }
+  }
+  if (s.winglets) {
+    for (const sd of [-1, 1]) {
+      const h = Math.max(0.5, ct * 0.9);
+      const wl = fin([[tipLE, 0], [tipLE - h * 0.9, h], [tipLE - h * 0.9 - ct * 0.4, h], [tipTE, 0]], thick * 0.5, accent, sd * half);
+      wl.position.y = wy;
+      root.add(wl);
+    }
+  }
+
+  // ---- tail ----
+  let finTop = R * 0.5;
+  if (!s.noTail) {
+    const finH = Math.max(R * (s.tTail ? 2.2 : 2.5), L * 0.12) * (s.engine === 'prop' && L < 12 ? 0.8 : 1);
+    const finBase = s.mount === 'dc10' ? R * 0.85 + s.nacR * 1.9 : R * 0.45;
+    const finSw = Math.tan((s.engine === 'prop' ? 28 : 38) * DEG);
+    const finRoot = L * (s.delta ? 0.22 : 0.17);
+    const fLE = tail + finRoot + L * 0.01;
+    const topLE = fLE - finH * finSw, topChord = Math.max(finRoot * 0.45, 0.4);
+    finTop = finBase + finH;
+    root.add(fin([[fLE, finBase], [topLE, finTop], [topLE - topChord, finTop], [tail + L * 0.01, finBase]], Math.max(0.08, finRoot * 0.08), accent));
+    if (s.mount === 'dc10') root.add(fin([[tail + L * 0.22, R * 0.5], [tail + L * 0.18, finBase + 0.1], [tail + L * 0.04, finBase + 0.1], [tail + L * 0.02, R * 0.5]], s.nacR * 1.6, body));
+    const rudTopF = topLE - topChord + 0.05;
+    p.rudders.push(vSurface(root, tail + L * 0.012, finBase + finH * 0.05, rudTopF, finTop - finH * 0.04, Math.max(0.15, finRoot * 0.28), Math.max(0.06, finRoot * 0.06), accent));
+    if (!s.delta) {
+      const hSpan = span * (s.engine === 'prop' ? 0.36 : 0.34) / 2;
+      const hRoot = Math.max(0.5, L * 0.075), hTip = hRoot * 0.45;
+      const hSw = Math.tan((s.engine === 'prop' ? 6 : s.sweep + 6) * DEG);
+      const hy = s.tTail ? finTop : s.engine === 'prop' ? R * 0.1 : R * 0.3;
+      const hLE = s.tTail ? topLE + hRoot * 0.3 : tail + hRoot + L * 0.04;
+      const hTipLE = hLE - hSpan * hSw;
+      root.add(planform([[-hSpan, hTipLE], [0, hLE], [hSpan, hTipLE], [hSpan, hTipLE - hTip], [0, hLE - hRoot], [-hSpan, hTipLE - hTip]], Math.max(0.06, hRoot * 0.09), wingMat, hy));
+      const hte = (x) => (hLE - hRoot) + ((hTipLE - hTip) - (hLE - hRoot)) * (Math.abs(x) / hSpan);
+      const ec = hRoot * 0.3;
+      p.elevators.push(hSurface(root, -hSpan * 0.95, hte(hSpan * 0.95) + ec, -R * 0.3, hte(R * 0.3) + ec, ec, Math.max(0.05, hRoot * 0.06), wingMat, hy));
+      p.elevators.push(hSurface(root, R * 0.3, hte(R * 0.3) + ec, hSpan * 0.95, hte(hSpan * 0.95) + ec, ec, Math.max(0.05, hRoot * 0.06), wingMat, hy));
+    }
+  }
+
+  // ---- engines ----
+  const nacelle = (x, y, f, rn, ln, withExhaust = true) => {
+    const n = mesh(new THREE.CylinderGeometry(rn * 0.86, rn, ln, 20), body, x, y, -f);
+    n.rotation.x = Math.PI / 2;
+    root.add(n);
+    const inlet = mesh(new THREE.CircleGeometry(rn * 0.86, 20), dark, x, y, -f - ln / 2 - 0.01);
+    inlet.rotation.y = Math.PI;
+    root.add(inlet);
+    const cone = mesh(new THREE.ConeGeometry(rn * 0.55, ln * 0.25, 14), metal, x, y, -f + ln / 2 + ln * 0.12);
+    cone.rotation.x = Math.PI / 2;
+    root.add(cone);
+    if (withExhaust) p.exhausts.push([x, y, -f + ln / 2 + 0.3]);
+  };
+  const spread = (n) => ({ 1: [0.34], 2: [0.3, 0.56], 3: [0.22, 0.42, 0.62], 4: [0.2, 0.36, 0.52, 0.68] }[n] || [0.34]);
+  if (s.engine === 'jet') {
+    const rn = s.nacR, ln = rn * 4.2;
+    if (s.mount === 'wing' || s.mount === 'dc10') {
+      const perSide = s.mount === 'dc10' ? 1 : Math.max(1, Math.floor(s.engines / 2));
+      for (const fr of s.noTail ? [0.1, 0.17].slice(0, perSide) : s.delta ? [0.2, 0.3].slice(0, perSide) : spread(perSide)) {
+        for (const sd of [-1, 1]) {
+          const x = sd * Math.max(fr * half, R + rn * 1.3);
+          if (s.noTail) { nacelle(x, rn * 0.4, wingF + ln * 0.1, rn, ln); continue; }
+          if (s.delta) { nacelle(x, wy - rn * 1.05, rootTE + ln * 0.5, rn, ln); continue; }
+          const y = wy - rn * 1.3, f = le(x) + ln * 0.18;
+          nacelle(x, y, f, rn, ln);
+          root.add(box(rn * 0.3, rn * 1.1, ln * 0.7, wingMat, x, wy - rn * 0.6, -(f - ln * 0.15)));
+        }
+      }
+      if (s.mount === 'dc10') nacelle(0, R * 0.85 + rn * 0.95, tail + L * 0.13, rn, ln);
+    } else if (s.mount === 'over') {
+      for (const sd of [-1, 1]) {
+        const x = sd * half * 0.3;
+        nacelle(x, wy + thick / 2 + rn * 1.5, te(x) + ln * 0.15, rn, ln);
+        root.add(box(rn * 0.25, rn * 1.5, ln * 0.5, wingMat, x, wy + thick / 2 + rn * 0.7, -(te(x) + ln * 0.25)));
+      }
+    } else {
+      // on the rear fuselage
+      const f = tail + L * 0.27, side = R * 0.92 + rn * 1.15;
+      if (s.engines === 1) nacelle(0, R * 0.92 + rn * 0.9, f, rn, ln);
+      else {
+        const rows = s.engines >= 4 ? [rn * 1.05, -rn * 1.05] : [R * 0.18];
+        for (const sd of [-1, 1]) {
+          for (const y of rows) {
+            nacelle(sd * side, s.engines >= 4 ? R * 0.2 + y : y, f, rn, ln);
+            root.add(box(rn * 1.3, rn * 0.3, ln * 0.45, body, sd * (R * 0.9 + rn * 0.4), s.engines >= 4 ? R * 0.2 + y : y, -f));
+          }
+        }
+        if (s.engines === 3) nacelle(0, R * 0.78 + rn * 0.5, tail + L * 0.13, rn * 0.95, ln, true);
+      }
+    }
+  } else if (s.engine === 'prop') {
+    const blades = s.blades || 3;
+    if (noseProp) p.props.push(propeller(root, nose + 0.05, 0, s.propR, blades, m));
+    const wingProps = s.mount === 'tri' ? 1 : s.mount === 'wing' ? Math.max(1, Math.floor(s.engines / 2)) : 0;
+    if (wingProps) {
+      const pr = s.mount === 'tri' ? s.propR * 0.8 : s.propR;
+      const nr = Math.max(0.25, pr * 0.3);
+      const fracs = wingProps === 1 ? [Math.max(0.3, (R + pr * 1.15) / half)] : [Math.max(0.26, (R + pr * 1.15) / half), 0.26 + (2 * pr + 0.4) / half];
+      for (const fr of fracs) {
+        for (const sd of [-1, 1]) {
+          const x = sd * Math.min(fr * half, half * 0.8);
+          const y = s.highWing ? wy - nr * 0.7 : wy + nr * 0.25;
+          const front = le(x) + pr * 0.35;
+          const len = Math.max(cr * 1.1, nr * 5);
+          const n = mesh(new THREE.CylinderGeometry(nr * 0.75, nr, len, 16), body, x, y, -(front - len / 2));
+          n.rotation.x = Math.PI / 2;
+          root.add(n);
+          const hub = propeller(root, front + 0.05, y, pr, blades, m);
+          hub.spin.parent.position.x = x;
+          p.props.push(hub);
+          p.exhausts.push([x, y, -(front - len) + 0.2]);
+        }
+      }
+    }
+  }
+
+  // ---- landing gear ----
+  const gh = def.gearHeight;
+  const heavy = (def.real?.mtow || 0) > 20000;
+  const wheelR = Math.min(0.75, Math.max(0.17, gh * 0.16));
+  const retract = (axis, sign) => (s.gearFixed ? null : { axis, sign });
+  const noseF = noseProp ? nose - Math.max(noseLen * 1.2, L * 0.12) : nose - Math.max(noseLen * 0.75, L * 0.1);
+  p.gears.push(gearLeg(root, { x: 0, f: noseF, topY: -R * 0.7, gearHeight: gh, wheelR: wheelR * 0.8, wheelW: wheelR * 0.5, twin: heavy, retract: retract('x', 1) }, m));
+  const mainF = s.noTail ? wingF - cr * 0.05 : wingF - cr * 0.12;
+  const mx = s.highWing || s.noTail ? R * 0.95 : Math.max(R * 0.8, half * 0.14);
+  const topY = s.highWing ? -R * 0.6 : wy;
+  for (const sd of [-1, 1]) {
+    p.gears.push(gearLeg(root, { x: sd * mx, f: mainF, topY, gearHeight: gh, wheelR, wheelW: wheelR * 0.6, twin: heavy, retract: retract('z', -sd) }, m));
+    if ((def.real?.mtow || 0) > 300000) {
+      p.gears.push(gearLeg(root, { x: sd * R * 0.45, f: mainF - cr * 0.12, topY: -R * 0.7, gearHeight: gh, wheelR, wheelW: wheelR * 0.6, twin: true, retract: retract('z', -sd) }, m));
+    }
+  }
+
+  // ---- lights ----
+  const tipZ = -(tipLE - ct * 0.5);
+  addLights(root, p, {
+    left: [-half - 0.05, wy, tipZ], right: [half + 0.05, wy, tipZ], tail: [0, R * 0.15, L / 2 + 0.05],
+    beacons: [[0, (s.doubleDeck ? R * 1.2 : R) + 0.06, -wingF], [0, -R - 0.06, -wingF]],
+  });
+  for (const l of p.lights) { l.sprite.scale.multiplyScalar(Math.max(1, Math.min(3, span / 30))); }
+  return { root, parts: p };
+}
+
 const BUILDERS = { trainer: buildTrainer, fighter: buildFighter, airliner: buildAirliner, glider: buildGlider };
 
+/**
+ * Build an aircraft by id. Classic and derived aircraft built from one of the hand-made models
+ * are scaled to size: their parts then live in an inner group, and `model.scale` converts a
+ * part's position into the aircraft's frame.
+ */
 export function buildAircraftModel(id) {
-  const model = BUILDERS[id]();
+  const def = AIRCRAFT[id];
+  const spec = def.model || { kind: id, scale: [1, 1, 1] };
+  let model;
+  if (spec.kind === 'generic') {
+    model = buildGeneric(spec, def);
+    model.scale = new THREE.Vector3(1, 1, 1);
+  } else {
+    model = BUILDERS[spec.kind](spec);
+    const [sx, sy, sz] = spec.scale;
+    model.scale = new THREE.Vector3(sx, sy, sz);
+    if (sx !== 1 || sy !== 1 || sz !== 1) {
+      const outer = new THREE.Group();
+      model.root.scale.copy(model.scale);
+      outer.add(model.root);
+      model.root = outer;
+    }
+  }
   model.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return model;
 }
+
+/** A point on a part (in the model's own units) -> the aircraft's frame. */
+export function partPoint(model, v) { return v.multiply(model.scale); }
 
 /** Move control surfaces, gear, propeller and flames to match the flight model. */
 export function animateModel(model, fm, dt, cockpit = false) {

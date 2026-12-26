@@ -34,7 +34,7 @@ function box(w, h, d, material, x, y, z) {
 export class Cockpit {
   constructor(def, model) {
     this.def = def;
-    this.L = LAYOUT[def.id] || LAYOUT.trainer;
+    this.L = LAYOUT[def.layout || def.id] || LAYOUT.trainer;
     const L = this.L;
     const [ex, ey, ez] = def.camera.cockpit;
     this.group = new THREE.Group();

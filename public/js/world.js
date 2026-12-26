@@ -117,20 +117,32 @@ function buildAtmosphere(scene, renderer) {
 }
 
 // ---------- ground colors ----------
-const C = {
-  deep: new THREE.Color(0x5b6a5a), sand: new THREE.Color(0xcdbd8a), grassLow: new THREE.Color(0x4f7f30),
-  grassDark: new THREE.Color(0x2f5a22), dry: new THREE.Color(0x857f4a), rock: new THREE.Color(0x78705f),
-  rockDark: new THREE.Color(0x58524a), snow: new THREE.Color(0xf4f6f8), field: new THREE.Color(0x9c9a55),
+// One palette per climate (see airports.js): m mediterranean, t temperate, d desert, r tropical, a arctic.
+const COLOR_KEYS = ['deep', 'sand', 'grassLow', 'grassDark', 'dry', 'rock', 'rockDark', 'snow', 'field'];
+const pal = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, COLOR_KEYS.includes(k) ? new THREE.Color(v) : v]));
+const BASE_PAL = {
+  deep: 0x5b6a5a, sand: 0xcdbd8a, grassLow: 0x4f7f30, grassDark: 0x2f5a22, dry: 0x857f4a, rock: 0x78705f,
+  rockDark: 0x58524a, snow: 0xf4f6f8, field: 0x9c9a55,
+  fields: 1, trees: 1, conifer: 0.35, treeHue: 0, rockLine: 800, dryLine: 350, clouds: 1,
 };
+const PALETTES = {
+  m: pal(BASE_PAL),
+  t: pal({ ...BASE_PAL, grassLow: 0x4a8a2e, grassDark: 0x2b6024, dry: 0x6f7a3a, field: 0x8fa04f, trees: 1.25, conifer: 0.5, dryLine: 700, rockLine: 1300, treeHue: 0.02 }),
+  d: pal({ ...BASE_PAL, sand: 0xdcc493, grassLow: 0xc9a46a, grassDark: 0xb3875a, dry: 0xa8784a, rock: 0x93694a, rockDark: 0x6e4f3a, field: 0x7f8f3a, fields: 0.15, trees: 0.05, conifer: 0, treeHue: 0.04, dryLine: 100, rockLine: 600, clouds: 0.25 }),
+  r: pal({ ...BASE_PAL, sand: 0xe9dcae, grassLow: 0x3d8f2b, grassDark: 0x1c5419, dry: 0x5f7f2a, field: 0x7aa03a, trees: 1.6, conifer: 0.05, treeHue: 0.03, dryLine: 900, rockLine: 1500 }),
+  a: pal({ ...BASE_PAL, sand: 0xc9cdd0, grassLow: 0xe9eef2, grassDark: 0xcdd6dd, dry: 0xb7c0c6, field: 0xdfe5ea, rock: 0x6d6f72, rockDark: 0x4a4d52, fields: 0, trees: 0.3, conifer: 1, dryLine: 200, rockLine: 900, clouds: 1.2 }),
+};
+let C = PALETTES.m;
+let SNOW_LINE = 1250;
 
 function groundColor(out, h, slope, n, n2) {
   if (h < 1.5) return out.copy(C.sand).lerp(C.deep, smoothstep(0, -40, h));
   out.copy(C.grassLow).lerp(C.grassDark, 0.5 + 0.5 * n);
-  if (n2 > 0.35 && h < 300 && slope < 0.08) out.lerp(C.field, 0.7);           // farmland patches
+  if (C.fields > 0 && n2 > 0.35 && h < 300 + C.dryLine && slope < 0.08) out.lerp(C.field, 0.7 * Math.min(1, C.fields * 2));  // farmland patches
   out.lerp(C.sand, smoothstep(6, 1.5, h));                                       // beaches
-  out.lerp(C.dry, smoothstep(350, 700, h));
-  out.lerp(n > 0 ? C.rock : C.rockDark, Math.max(smoothstep(0.45, 0.75, slope), smoothstep(800, 1100, h)));
-  out.lerp(C.snow, smoothstep(1250, 1400, h + n * 80) * (1 - smoothstep(0.7, 1.0, slope)));
+  out.lerp(C.dry, smoothstep(C.dryLine, C.dryLine * 2, h));
+  out.lerp(n > 0 ? C.rock : C.rockDark, Math.max(smoothstep(0.45, 0.75, slope), smoothstep(C.rockLine, C.rockLine + 300, h)));
+  out.lerp(C.snow, smoothstep(SNOW_LINE, SNOW_LINE + 150, h + n * 80) * (1 - smoothstep(0.7, 1.0, slope)));
   return out;
 }
 
@@ -186,6 +198,7 @@ function buildTerrain(terrain) {
   const group = new THREE.Group();
   const TILES = 8, n = SEGMENTS / TILES;
   const material = terrainMaterial();
+  if (terrain.clampEdges) group.add(buildSkirt(terrain, material));
   const col = new THREE.Color();
   const n1 = makeNoise(77), n2 = makeNoise(78);
   const H = (c, r) => terrain.gridHeight(Math.max(0, Math.min(SEGMENTS, c)), Math.max(0, Math.min(SEGMENTS, r)));
@@ -207,7 +220,7 @@ function buildTerrain(terrain) {
           const a = n1(x / 700, z / 700), b = n2(x / 1500, z / 1500);
           groundColor(col, h, slope, a, b);
           colors[k * 3] = col.r; colors[k * 3 + 1] = col.g; colors[k * 3 + 2] = col.b;
-          field[k] = smoothstep(0.3, 0.42, b) * smoothstep(320, 260, h) * smoothstep(0.1, 0.06, slope) * smoothstep(4, 10, h);
+          field[k] = Math.min(1, C.fields) * smoothstep(0.3, 0.42, b) * smoothstep(320 + C.dryLine, 260 + C.dryLine, h) * smoothstep(0.1, 0.06, slope) * smoothstep(4, 10, h);
         }
       }
       // same triangle split as Terrain.heightAt(): (a, b, d) and (b, c, d)
@@ -229,6 +242,53 @@ function buildTerrain(terrain) {
       mesh.receiveShadow = true;
       group.add(mesh);
     }
+  }
+  return group;
+}
+
+/**
+ * Beyond the edge of a real region, the border of the land continues outward for 150 km
+ * (four trapezoids around the square), so the horizon is land where the region is land.
+ */
+function buildSkirt(terrain, material) {
+  const N = terrain.N, step = 8, n = Math.floor((N - 1) / step) + 1;
+  const rings = [0, 1500, 5000, 14000, 40000, 150000];
+  const group = new THREE.Group();
+  const col = new THREE.Color();
+  const sides = [
+    (i) => [i * step, 0], (i) => [N - 1, i * step], (i) => [N - 1 - i * step, N - 1], (i) => [0, N - 1 - i * step],
+  ];
+  for (const side of sides) {
+    const pos = [], colors = [], field = [], nor = [];
+    for (let r = 0; r < rings.length; r++) {
+      for (let i = 0; i < n; i++) {
+        const [c, rr] = side(i);
+        const x = -HALF + c * CELL, z = -HALF + rr * CELL;
+        const h = terrain.gridHeight(c, rr);
+        const k = (HALF + rings[r]) / HALF;
+        pos.push(x * k, Math.min(h, h - rings[r] * 0.0005), z * k);
+        groundColor(col, h, 0, 0, 0);
+        colors.push(col.r, col.g, col.b); field.push(0); nor.push(0, 1, 0);
+      }
+    }
+    const index = [];
+    for (let r = 0; r < rings.length - 1; r++) {
+      for (let i = 0; i < n - 1; i++) {
+        const a = r * n + i, b = a + 1, c2 = a + n, d = c2 + 1;
+        index.push(a, c2, b, b, c2, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(index);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('aField', new THREE.Float32BufferAttribute(field, 1));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, material);
+    m.material.side = THREE.DoubleSide;
+    m.receiveShadow = true;
+    group.add(m);
   }
   return group;
 }
@@ -579,11 +639,12 @@ function buildTrees(terrain) {
     const x = (rnd() - 0.5) * WORLD_SIZE * 0.85, z = (rnd() - 0.5) * WORLD_SIZE * 0.85;
     const f = forest(x / 2500, z / 2500) + 0.25 * forest(x / 600, z / 600);
     if (f < 0.12 && rnd() > 0.04) continue;
+    if (rnd() > C.trees) continue;
     const h = terrain.heightAt(x, z);
-    if (h < 6 || h > 1100) continue;
+    if (h < 6 || h > Math.min(SNOW_LINE - 100, C.rockLine + 300)) continue;
     if (terrain.slopeAt(x, z) > 0.6) continue;
     if (nearAirport(terrain, x, z, 250)) continue;
-    const kind = h > 450 || rnd() < 0.35 ? 0 : 1;
+    const kind = h > 450 + C.dryLine || rnd() < C.conifer ? 0 : 1;
     if (counts[kind] >= max) continue;
     const height = kind === 0 ? 10 + rnd() * 12 : 8 + rnd() * 8;
     const width = kind === 0 ? height * (0.75 + rnd() * 0.3) : height * (0.85 + rnd() * 0.35);
@@ -592,7 +653,7 @@ function buildTrees(terrain) {
     s.set(width, height, width);
     m4.compose(p, q, s);
     meshes[kind].setMatrixAt(counts[kind], m4);
-    col.setHSL(kind === 0 ? 0.3 + rnd() * 0.05 : 0.2 + rnd() * 0.09, 0.4 + rnd() * 0.2, 0.13 + rnd() * 0.09);
+    col.setHSL((kind === 0 ? 0.3 + rnd() * 0.05 : 0.2 + rnd() * 0.09) + C.treeHue, 0.4 + rnd() * 0.2, 0.13 + rnd() * 0.09);
     meshes[kind].setColorAt(counts[kind], col);
     counts[kind]++;
   }
@@ -716,8 +777,9 @@ function buildClouds(terrain) {
     }
   };
   for (const t of terrain.thermals) cloud(t.x, t.top - 160, t.z, t.radius * 0.5 + 80);
-  for (let i = 0; i < 80; i++) cloud((rnd() - 0.5) * WORLD_SIZE * 1.3, 1500 + rnd() * 900, (rnd() - 0.5) * WORLD_SIZE * 1.3, 90 + rnd() * 170);
+  for (let i = 0; i < Math.round(80 * C.clouds); i++) cloud((rnd() - 0.5) * WORLD_SIZE * 1.3, 1500 + rnd() * 900, (rnd() - 0.5) * WORLD_SIZE * 1.3, 90 + rnd() * 170);
 
+  if (!puffs.length) puffs.push({ x: 0, y: -5000, z: 0, s: 1, shade: 0 });
   const geo = new THREE.PlaneGeometry(1, 1);
   const shade = new THREE.InstancedBufferAttribute(new Float32Array(puffs.length), 1);
   shade.setUsage(THREE.DynamicDrawUsage);
@@ -787,9 +849,8 @@ function buildClouds(terrain) {
 }
 
 /** Small top-down image of the island for the minimap. */
-function buildMinimap(terrain) {
+function buildMinimap(terrain, c = document.createElement('canvas')) {
   const size = 256;
-  const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
   const img = g.createImageData(size, size);
@@ -824,26 +885,72 @@ export function buildWorld(scene, terrain, renderer) {
   sun.shadow.radius = 2;
   scene.add(sun, sun.target);
 
-  scene.add(buildTerrain(terrain));
-  const sea = buildSea(terrain);
-  scene.add(sea);
-
+  const region = new THREE.Group();
+  scene.add(region);
+  const minimap = document.createElement('canvas');
+  let sea = null, clouds = null;
   const lights = { airports: [], socks: [] };
-  const airports = new THREE.Group();
-  for (const a of AIRPORTS) buildAirport(a, airports, lights);
-  scene.add(airports);
-  for (const t of buildTrees(terrain)) scene.add(t);
-  // towns next to each airport, placed where the ground is flat enough
-  for (const m of buildTown(terrain, -2600, 1800, 1300, 650, 7)) scene.add(m);
-  for (const m of buildTown(terrain, 9000, -8200, 900, 380, 8)) scene.add(m);
-  const clouds = buildClouds(terrain);
-  scene.add(clouds);
 
-  const minimap = buildMinimap(terrain);
+  /** (Re)build everything that depends on the place: ground, sea, airports, trees, towns, clouds. */
+  function build(t) {
+    region.traverse((o) => {
+      o.geometry?.dispose();
+      for (const m of [].concat(o.material || [])) {
+        for (const v of Object.values(m)) if (v?.isTexture && v !== GLOW.tex) v.dispose();
+        m.dispose();
+      }
+    });
+    sea?.userData.uniforms.uDepth.value.dispose();
+    region.clear();
+    lights.airports.length = 0; lights.socks.length = 0;
+    C = PALETTES[t.climate] || PALETTES.m;
+    SNOW_LINE = t.snowLine ?? 1250;
+    hemi.groundColor.copy(C.grassDark).lerp(new THREE.Color(0x4a5a32), 0.5);
+
+    region.add(buildTerrain(t));
+    sea = buildSea(t);
+    region.add(sea);
+    const airports = new THREE.Group();
+    for (const a of AIRPORTS) buildAirport(a, airports, lights);
+    region.add(airports);
+    for (const tr of buildTrees(t)) region.add(tr);
+    if (!t.region) {
+      // the island: towns next to each airport, placed where the ground is flat enough
+      for (const m of buildTown(t, -2600, 1800, 1300, 650, 7)) region.add(m);
+      for (const m of buildTown(t, 9000, -8200, 900, 380, 8)) region.add(m);
+    } else {
+      // a town beside each real airport, on the flattest dry land a few kilometers away
+      AIRPORTS.forEach((a, i) => {
+        if (a.custom) return;
+        let best = null;
+        for (let k = 0; k < 12; k++) {
+          const ang = (k / 12) * Math.PI * 2, d = 4200 + (k % 3) * 900;
+          const x = a.x + Math.cos(ang) * d, z = a.z + Math.sin(ang) * d;
+          if (Math.abs(x) > HALF * 0.85 || Math.abs(z) > HALF * 0.85) continue;
+          let score = 0;
+          for (let j = 0; j < 9; j++) {
+            const px = x + ((j % 3) - 1) * 700, pz = z + (Math.floor(j / 3) - 1) * 700;
+            const h = t.heightAt(px, pz);
+            score += h > 4 ? 1 - Math.min(1, t.slopeAt(px, pz) * 6) : -1;
+          }
+          if (!best || score > best.score) best = { x, z, score };
+        }
+        if (!best || best.score < 3) return;
+        const big = a.length >= 3000;
+        for (const m of buildTown(t, best.x, best.z, big ? 2000 : 1100, big ? 1400 : 500, 11 + i)) region.add(m);
+      });
+    }
+    clouds = buildClouds(t);
+    region.add(clouds);
+    buildMinimap(t, minimap);
+  }
+  build(terrain);
   let time = 0;
 
   return {
     sun, sky, minimap,
+    /** Switch to another place (a new Terrain). */
+    setTerrain: build,
     /**
      * Keep the sky around the camera and the shadow frustum around the aircraft,
      * animate the water, airport lights and windsocks.

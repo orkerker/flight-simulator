@@ -66,13 +66,65 @@ button { font: inherit; cursor: pointer; }
 
 /* ---------- menu ---------- */
 #menu { position: fixed; inset: 0; overflow: auto; background: linear-gradient(180deg, rgba(8, 14, 22, 0.25), rgba(8, 14, 22, 0.85)); }
-.menu-inner { max-width: 1100px; margin: 0 auto; padding: 28px 24px 40px; }
+.menu-inner { max-width: 1560px; margin: 0 auto; padding: 22px 24px 40px; }
 h1 { margin: 0; font-size: 38px; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
 .sub { margin: 4px 0 18px; color: #c9d7e6; }
 h2 { font-size: 18px; margin: 18px 0 10px; color: #cfe3ff; }
-.menu-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+.menu-grid { display: grid; grid-template-columns: 1.05fr 1.15fr 0.8fr; gap: 18px; align-items: start; }
 .menu-grid section { background: rgba(8, 14, 22, 0.7); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 4px 20px 20px; backdrop-filter: blur(8px); }
-#aircraft-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#aircraft-list { display: flex; flex-direction: column; gap: 4px; max-height: 330px; overflow-y: auto; padding-inline-end: 4px; margin-top: 8px; }
+#aircraft-list::-webkit-scrollbar, #apt-results::-webkit-scrollbar { width: 8px; }
+#aircraft-list::-webkit-scrollbar-thumb, #apt-results::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
+.ac-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: right; background: rgba(255, 255, 255, 0.05);
+  border: 2px solid transparent; border-radius: 10px; padding: 6px 10px; color: inherit; }
+.ac-row:hover { background: rgba(255, 255, 255, 0.1); }
+.ac-row.on { border-color: #4da3ff; background: rgba(77, 163, 255, 0.18); }
+.ac-row b { font-size: 15px; direction: ltr; unicode-bidi: isolate; text-align: right; }
+.ac-row .cat { font-size: 11px; color: #9fd0ff; background: rgba(77, 163, 255, 0.14); border-radius: 6px; padding: 1px 7px; align-self: center; white-space: nowrap; }
+.ac-row .meta { grid-column: 1 / -1; font-size: 12px; color: #9fb3c8; }
+.ac-row .nick { color: #ffd27a; }
+.empty { color: #9fb3c8; font-size: 14px; padding: 10px; }
+.search { width: 100%; font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(77, 163, 255, 0.6);
+  background: rgba(0, 0, 0, 0.35); color: #fff; user-select: text; outline: none; }
+.search:focus { border-color: #4da3ff; box-shadow: 0 0 0 3px rgba(77, 163, 255, 0.25); }
+h2 small { font-size: 12px; color: #9fb3c8; font-weight: 400; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.chips button { font-size: 12px; padding: 3px 9px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.06); color: #d5e0ea; }
+.chips button.on { background: #1f6fd6; border-color: #4da3ff; color: #fff; }
+#ac-detail { margin-top: 10px; background: rgba(77, 163, 255, 0.08); border: 1px solid rgba(77, 163, 255, 0.3); border-radius: 12px; padding: 10px 12px; }
+#ac-detail h3 { margin: 0; font-size: 18px; direction: ltr; text-align: right; }
+#ac-detail .sub2 { font-size: 13px; color: #9fb3c8; margin: 2px 0 6px; }
+#ac-detail .specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; font-size: 12px; color: #c9d7e6; margin: 6px 0; }
+#ac-detail .specs b { display: block; font: 700 14px Consolas, monospace; color: #7dffb0; direction: ltr; text-align: right; }
+#ac-detail p { margin: 4px 0; font-size: 13px; color: #d5e0ea; }
+.route-pick { margin-bottom: 8px; }
+.route-pick button { flex: 1; text-align: right; }
+.route-pick b { direction: rtl; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; }
+.dot.g { background: #3dff8a; box-shadow: 0 0 6px #3dff8a; }
+.dot.r { background: #ff5a4a; box-shadow: 0 0 6px #ff5a4a; }
+#globe-wrap { position: relative; width: 100%; aspect-ratio: 1 / 0.82; border-radius: 14px; overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #13243a, #050a12 75%); border: 1px solid rgba(255, 255, 255, 0.1); }
+#globe { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#globe:active { cursor: grabbing; }
+#globe-tip { position: absolute; display: none; transform: translateX(-50%); background: rgba(8, 14, 22, 0.85); border: 1px solid rgba(255, 210, 74, 0.6);
+  color: #ffd24a; padding: 3px 9px; border-radius: 8px; font-size: 13px; pointer-events: none; white-space: nowrap; }
+#globe-help { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #9fb3c8; background: rgba(8, 14, 22, 0.6);
+  padding: 3px 10px; border-radius: 8px; pointer-events: none; white-space: nowrap; }
+#globe-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #9fb3c8; pointer-events: none; }
+.apt-row { display: flex; gap: 8px; margin-top: 8px; }
+button.small { font-size: 12px; padding: 4px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.08); color: #d5e0ea; white-space: nowrap; }
+#apt-results { display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow-y: auto; margin-top: 4px; }
+#apt-results:empty { display: none; }
+#apt-results button { text-align: right; background: rgba(255, 255, 255, 0.06); border: 0; border-radius: 8px; padding: 5px 10px; color: inherit; font-size: 13px; }
+#apt-results button:hover { background: rgba(77, 163, 255, 0.2); }
+#apt-results code { color: #ffd24a; margin-inline-start: 6px; }
+.route-info { font-size: 14px; color: #cfe3ff; background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px; margin: 8px 0 0; min-height: 1.4em; }
+.route-info:empty { display: none; }
+#busy { position: fixed; inset: 0; display: grid; place-items: center; z-index: 60; background: rgba(5, 10, 18, 0.55); font-size: 24px; }
+#busy > div { background: rgba(8, 14, 22, 0.9); padding: 16px 28px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.15); }
+#hud-nav { color: #ffd27a; }
+#hud-time { color: #7dffb0; }
 .ac-card { text-align: right; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; border-radius: 12px; padding: 10px 12px; color: inherit; }
 .ac-card:hover { background: rgba(255, 255, 255, 0.1); }
 .ac-card.on { border-color: #4da3ff; background: rgba(77, 163, 255, 0.16); }
@@ -114,5 +166,6 @@ summary { cursor: pointer; color: #cfe3ff; }
 .crash-box p { font-size: 18px; }
 .crash-box .actions { justify-content: center; }
 
+@media (max-width: 1350px) { .menu-grid { grid-template-columns: 1fr 1fr; } .menu-grid > section:last-child { grid-column: 1 / -1; } }
 @media (max-width: 900px) { .menu-grid { grid-template-columns: 1fr; } }
 @media (max-height: 760px) { #panel { transform: translateX(-50%) scale(0.85); transform-origin: bottom center; } }

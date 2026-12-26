@@ -93,7 +93,7 @@ class Drone {
     this.respawn();
   }
   respawn() {
-    const r = this.rnd, a = AIRPORTS[0];
+    const r = this.rnd, a = AIRPORTS[0] || { x: 0, z: 0 };
     this.cx = a.x + (r() - 0.5) * 9000; this.cz = a.z + (r() - 0.5) * 9000;
     this.radius = 700 + r() * 1300;
     this.speed = 55 + r() * 35;
@@ -179,6 +179,15 @@ export class Weapons {
     this.firing = false;
     this.setArmed(this.armed);
     this.updateRails();
+  }
+
+  /** The world was rebuilt somewhere else: drones and shells follow the new ground. */
+  setTerrain(terrain) {
+    this.terrain = terrain;
+    for (const d of this.drones) { d.terrain = terrain; if (d.alive) d.respawn(); }
+    for (const m of this.missiles) this.scene.remove(m.mesh);
+    this.missiles.length = 0; this.bullets.length = 0; this.lock = null;
+    this.setArmed(this.armed);
   }
 
   setArmed(on) { for (const d of this.drones) d.mesh.visible = on && d.alive; }
